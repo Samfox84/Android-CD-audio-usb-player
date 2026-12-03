@@ -1,0 +1,24 @@
+# Fiesta Home
+
+A calm, three-button car launcher for an Android head unit, with a built-in USB CD player.
+Made by Sam Fox. Free and open source (GPL-3.0).
+
+```
+[logo]            12:34            Thu 3 Dec
+┌──────────┐  ┌──────────┐  ┌──────────┐
+│ CarPlay  │  │    CD    │  │  Radio   │
+│          │  │ Track 3  │  │          │
+└──────────┘  └──────────┘  └──────────┘
+```
+
+- **CarPlay / Radio**: tap to open; the first tap (or a long-press) asks which installed app to use.
+- **CD**: plays music CDs from a USB slot-loading drive, in the background, so CarPlay stays on screen.
+  A disc starts playing as soon as it goes in and resumes where it left off. Sat-nav voices dip the music;
+  calls pause it. Steering-wheel media buttons work through Android's media controls.
+- **Setup menu**: long-press the clock (choose apps, auto-open CarPlay at start-up, CD auto-play,
+  all apps, Android settings).
+- **Logo**: copy your own `logo.png` into the folder shown in the setup menu.
+
+The USB/SCSI CD code is adapted from [UCRT](https://github.com/uyatame/Uyatame-CD-Ripping-Tool-UCRT) (GPL-3.0).
+
+Build: `./gradlew :fiesta:assembleDebug` (the "Fiesta Home" GitHub Action publishes each build as a pre-release).

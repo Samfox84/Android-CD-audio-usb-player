@@ -1,0 +1,78 @@
+# Builds the Fiesta Home launcher (fiesta/) and publishes the APK as a pre-release,
+# so it can be downloaded straight onto a phone or the car's head unit.
+name: Fiesta Home
+
+on:
+  push:
+    branches: [main, "claude/fiesta-home"]
+    paths: ["fiesta/**", ".github/workflows/fiesta.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fiesta-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The other modules in this repo use compileSdk 37, which Gradle needs present to configure the project
+      - name: Install Android SDK platform 37
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          d="$ANDROID_HOME/platforms"
+          if [ ! -d "$d/android-37" ]; then
+            pkg=$("$sdk" --list 2>/dev/null | grep -o 'platforms;android-37[^ |]*' | sort -u | head -1)
+            [ -n "$pkg" ] || { echo "platforms;android-37 is not available"; exit 1; }
+            yes | "$sdk" --install "$pkg" > /dev/null
+            name=${pkg#platforms;}
+            [ "$name" = "android-37" ] || cp -r "$d/$name" "$d/android-37"
+            [ -d "$d/android-36" ] || yes | "$sdk" --install "platforms;android-36" > /dev/null
+            sed -e 's#platforms;android-36#platforms;android-37#' \
+                -e 's#<api-level>36</api-level>#<api-level>37</api-level>#' \
+                -e 's#Android SDK Platform 36#Android SDK Platform 37#' \
+                "$d/android-36/package.xml" > "$d/android-37/package.xml"
+          fi
+          [ -d "$d/android-35" ] || yes | "$sdk" --install "platforms;android-35" > /dev/null
+          ls "$d"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Fiesta Home APK
+        run: ./gradlew --no-daemon :fiesta:assembleDebug -PfiestaBuild=${{ github.run_number }}
+
+      - name: Rename APK
+        run: cp fiesta/build/outputs/apk/debug/*.apk "FiestaHome-0.1.${{ github.run_number }}.apk"
+
+      - name: Upload APK (workflow artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: FiestaHome-apk
+          path: FiestaHome-*.apk
+          retention-days: 30
+
+      - name: Publish pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fiesta-home-v0.1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Fiesta Home 0.1.${{ github.run_number }}
+          prerelease: true
+          make_latest: false
+          body: |
+            Fiesta Home launcher (three panels: CarPlay · CD · Radio) with a built-in USB CD player.
+            Install FiestaHome-0.1.${{ github.run_number }}.apk, then press Home and choose "Fiesta Home" → Always.
+          files: FiestaHome-*.apk

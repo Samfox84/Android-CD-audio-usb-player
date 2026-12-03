@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simple app icon: three rounded panels -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:fillColor="#FF1C2733" android:pathData="M4,4h40v40h-40z" />
+    <path android:fillColor="#FF4A90D9" android:pathData="M8,14h9v20h-9z" />
+    <path android:fillColor="#FF7FB3E6" android:pathData="M19.5,14h9v20h-9z" />
+    <path android:fillColor="#FF4A90D9" android:pathData="M31,14h9v20h-9z" />
+</vector>
