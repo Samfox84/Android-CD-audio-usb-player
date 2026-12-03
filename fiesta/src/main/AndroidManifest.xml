@@ -4,6 +4,9 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Floating Home button over the original launcher, and closing that launcher afterwards -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
     <application
         android:allowBackup="false"
@@ -37,6 +40,11 @@
         <!-- Reads the CD and plays it, in the background, even while CarPlay is on screen. -->
         <service
             android:name=".CdPlayerService"
+            android:exported="false" />
+
+        <!-- The floating Home button shown while the original launcher is open -->
+        <service
+            android:name=".FloatingBackService"
             android:exported="false" />
     </application>
 </manifest>

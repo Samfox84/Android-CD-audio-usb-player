@@ -82,6 +82,12 @@ class HomeActivity : Activity() {
         refreshCd()
         loadLogo()
         autoStartCarPlayOncePerBoot()
+        // Back from the original launcher (by any route): remove the floating button and close that launcher
+        FloatingBackService.hide(this)
+        prefs.getString("closeOnReturn", null)?.let {
+            prefs.edit().remove("closeOnReturn").apply()
+            FloatingBackService.closeApp(this, it)
+        }
     }
 
     override fun onPause() {
@@ -120,7 +126,7 @@ class HomeActivity : Activity() {
         val top = FrameLayout(this)
         // Logo = button to the unit's original launcher (car settings live there)
         val logoBox = FrameLayout(this).apply {
-            setOnClickListener { openApp("factory") }
+            setOnClickListener { openOriginalLauncher() }
             setOnLongClickListener { pickApp("factory"); true }
         }
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true }
@@ -248,6 +254,34 @@ class HomeActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- opening apps
+
+    /** Logo button: opens the unit's original launcher with a floating Home button on top. */
+    private fun openOriginalLauncher() {
+        val comp = prefs.getString("app_factory", null)
+        if (comp == null) { pickApp("factory"); return }
+        if (!FloatingBackService.canShow(this) && !prefs.getBoolean("overlayAsked", false)) {
+            prefs.edit().putBoolean("overlayAsked", true).apply()
+            AlertDialog.Builder(this)
+                .setTitle("Allow the floating Home button")
+                .setMessage("To show a Home button on top of the original launcher, allow Fiesta Home to \"display over other apps\" on the next screen, then press Back.")
+                .setPositiveButton("OK") { _, _ ->
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+                .setNegativeButton("Not now") { _, _ -> openOriginalLauncher() }
+                .show()
+            return
+        }
+        val pkg = ComponentName.unflattenFromString(comp)?.packageName
+        // Never close it if it's also the radio app (that would stop the radio)
+        val radioPkg = prefs.getString("app_radio", null)?.let { ComponentName.unflattenFromString(it)?.packageName }
+        val closePkg = if (pkg != null && pkg != radioPkg) pkg else null
+        openApp("factory")
+        if (closePkg != null) prefs.edit().putString("closeOnReturn", closePkg).apply()
+        FloatingBackService.show(this, closePkg)
+    }
 
     private fun openApp(slot: String) {
         val comp = prefs.getString("app_$slot", null)

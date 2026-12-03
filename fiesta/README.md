@@ -16,6 +16,7 @@ Made by Sam Fox. Free and open source (GPL-3.0).
   A disc starts playing as soon as it goes in and resumes where it left off. Sat-nav voices dip the music;
   calls pause it. Steering-wheel media buttons work through Android's media controls.
 - **Logo**: tap to open the unit's original launcher (car settings, radio); long-press to choose which app.
+  A floating, draggable Home button sits on top; tap it to come back and close the original launcher.
 - **Setup menu**: long-press the clock (choose apps, auto-open CarPlay at start-up, CD auto-play,
   all apps, Android settings).
 - **Logo**: copy your own `logo.png` into the folder shown in the setup menu.
