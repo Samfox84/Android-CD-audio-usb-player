@@ -30,8 +30,9 @@ import java.io.File
  * Fiesta Home: logo (top left), time (top middle), date (top right),
  * then three equal panels: CarPlay · CD · Radio.
  *
+ * Tap the logo to open the unit's original launcher (its car settings, radio, etc.).
  * Long-press the time for the setup menu (choose apps, all apps, Android settings).
- * Long-press CarPlay or Radio to choose which app that panel opens.
+ * Long-press the logo, CarPlay or Radio to choose which app it opens.
  */
 class HomeActivity : Activity() {
 
@@ -43,6 +44,7 @@ class HomeActivity : Activity() {
     private lateinit var cdTime: TextView
     private lateinit var playButton: TextView
     private lateinit var logo: ImageView
+    private lateinit var logoPlaceholder: TextView
 
     private val bg = Color.rgb(10, 14, 20)
     private val panel = Color.rgb(28, 39, 51)
@@ -116,8 +118,19 @@ class HomeActivity : Activity() {
 
         // Top bar: logo · time · date
         val top = FrameLayout(this)
+        // Logo = button to the unit's original launcher (car settings live there)
+        val logoBox = FrameLayout(this).apply {
+            setOnClickListener { openApp("factory") }
+            setOnLongClickListener { pickApp("factory"); true }
+        }
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true }
-        top.addView(logo, FrameLayout.LayoutParams(dp(120), dp(44), Gravity.START or Gravity.CENTER_VERTICAL))
+        logoBox.addView(logo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        logoPlaceholder = text(18f, textDim).apply {
+            this.text = "⚙ Car"
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        }
+        logoBox.addView(logoPlaceholder, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        top.addView(logoBox, FrameLayout.LayoutParams(dp(140), dp(48), Gravity.START or Gravity.CENTER_VERTICAL))
         val time = TextClock(this).apply {
             format12Hour = "HH:mm"; format24Hour = "HH:mm"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
@@ -241,25 +254,38 @@ class HomeActivity : Activity() {
         if (comp == null) { pickApp(slot); return }
         val cn = ComponentName.unflattenFromString(comp)
         try {
-            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(cn)
+            startActivity(Intent(Intent.ACTION_MAIN).setComponent(cn)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
         } catch (e: Exception) {
             Toast.makeText(this, "That app isn't available. Long-press to choose another.", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun launchableApps(): List<Pair<String, ComponentName>> {
-        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return packageManager.queryIntentActivities(i, 0)
-            .filter { it.activityInfo.packageName != packageName }
-            .map { it.loadLabel(packageManager).toString() to ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
-            .sortedBy { it.first.lowercase() }
+    /** Apps that can be opened. includeHome also lists other launchers (e.g. the unit's original one). */
+    private fun launchableApps(includeHome: Boolean = false): List<Pair<String, ComponentName>> {
+        val found = LinkedHashMap<String, Pair<String, ComponentName>>()
+        val intents = mutableListOf(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))
+        if (includeHome) intents.add(0, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+        for (i in intents) {
+            for (r in packageManager.queryIntentActivities(i, 0)) {
+                if (r.activityInfo.packageName == packageName) continue
+                val cn = ComponentName(r.activityInfo.packageName, r.activityInfo.name)
+                val home = i.hasCategory(Intent.CATEGORY_HOME)
+                val label = r.loadLabel(packageManager).toString() + if (home) "  (launcher)" else ""
+                found.putIfAbsent(cn.flattenToString(), label to cn)
+            }
+        }
+        return found.values.sortedWith(compareBy({ !it.first.endsWith("(launcher)") }, { it.first.lowercase() }))
     }
 
     private fun pickApp(slot: String) {
-        val apps = launchableApps()
+        val apps = launchableApps(includeHome = slot == "factory")
         AlertDialog.Builder(this)
-            .setTitle(if (slot == "carplay") "Which app is CarPlay?" else "Which app is the radio?")
+            .setTitle(when (slot) {
+                "carplay" -> "Which app is CarPlay?"
+                "radio" -> "Which app is the radio?"
+                else -> "Which app should the logo open? (usually the original launcher)"
+            })
             .setItems(apps.map { it.first }.toTypedArray()) { _, which ->
                 prefs.edit().putString("app_$slot", apps[which].second.flattenToString()).apply()
                 Toast.makeText(this, "Saved: ${apps[which].first}", Toast.LENGTH_SHORT).show()
@@ -287,6 +313,7 @@ class HomeActivity : Activity() {
         val items = arrayOf(
             "Choose the CarPlay app",
             "Choose the Radio app",
+            "Choose what the logo opens (original launcher)",
             "Open CarPlay when the car starts: " + (if (autoCp) "ON" else "OFF"),
             "Play a CD as soon as it goes in: " + (if (autoCd) "ON" else "OFF"),
             "All apps",
@@ -299,11 +326,12 @@ class HomeActivity : Activity() {
                 when (which) {
                     0 -> pickApp("carplay")
                     1 -> pickApp("radio")
-                    2 -> prefs.edit().putBoolean("autoCarPlay", !autoCp).apply()
-                    3 -> prefs.edit().putBoolean("cdAutoPlay", !autoCd).apply()
-                    4 -> showAllApps()
-                    5 -> startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    6 -> loadLogo()
+                    2 -> pickApp("factory")
+                    3 -> prefs.edit().putBoolean("autoCarPlay", !autoCp).apply()
+                    4 -> prefs.edit().putBoolean("cdAutoPlay", !autoCd).apply()
+                    5 -> showAllApps()
+                    6 -> startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    7 -> loadLogo()
                 }
             }
             .setNegativeButton("Close", null)
@@ -333,8 +361,10 @@ class HomeActivity : Activity() {
         if (f.exists()) {
             logo.setImageBitmap(BitmapFactory.decodeFile(f.absolutePath))
             logo.visibility = View.VISIBLE
+            logoPlaceholder.visibility = View.GONE
         } else {
             logo.visibility = View.INVISIBLE
+            logoPlaceholder.visibility = View.VISIBLE
         }
     }
 }
