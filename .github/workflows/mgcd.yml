@@ -1,0 +1,80 @@
+# Builds the MG CD player (mgcd/) and publishes the APK as a pre-release,
+# so it can be downloaded straight onto the MG4 head unit (or a phone to test).
+name: MG CD
+
+on:
+  push:
+    branches: [main, "claude/mg-cd"]
+    paths: ["mgcd/**", ".github/workflows/mgcd.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mgcd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The other modules in this repo use compileSdk 37, which Gradle needs present to configure the project
+      - name: Install Android SDK platform 37
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          d="$ANDROID_HOME/platforms"
+          if [ ! -d "$d/android-37" ]; then
+            pkg=$("$sdk" --list 2>/dev/null | grep -o 'platforms;android-37[^ |]*' | sort -u | head -1)
+            [ -n "$pkg" ] || { echo "platforms;android-37 is not available"; exit 1; }
+            yes | "$sdk" --install "$pkg" > /dev/null
+            name=${pkg#platforms;}
+            [ "$name" = "android-37" ] || cp -r "$d/$name" "$d/android-37"
+            [ -d "$d/android-36" ] || yes | "$sdk" --install "platforms;android-36" > /dev/null
+            sed -e 's#platforms;android-36#platforms;android-37#' \
+                -e 's#<api-level>36</api-level>#<api-level>37</api-level>#' \
+                -e 's#Android SDK Platform 36#Android SDK Platform 37#' \
+                "$d/android-36/package.xml" > "$d/android-37/package.xml"
+          fi
+          [ -d "$d/android-35" ] || yes | "$sdk" --install "platforms;android-35" > /dev/null
+          ls "$d"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # Release build, signed with the committed public platform key (keys/platform.p12)
+      - name: Build MG CD APK
+        run: ./gradlew --no-daemon :mgcd:assembleRelease -PmgcdBuild=${{ github.run_number }}
+
+      - name: Rename APK
+        run: cp mgcd/build/outputs/apk/release/*.apk "MGCD-0.1.${{ github.run_number }}.apk"
+
+      - name: Upload APK (workflow artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MGCD-apk
+          path: MGCD-*.apk
+          retention-days: 30
+
+      - name: Publish pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mg-cd-v0.1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: MG CD 0.1.${{ github.run_number }}
+          prerelease: true
+          make_latest: false
+          body: |
+            MG CD — a small USB-CD player for the MG4 head unit, with a draggable controls bar
+            that floats on top of CarPlay and the map.
+            Install MGCD-0.1.${{ github.run_number }}.apk. Plug the USB CD drive into the USB-A port.
+          files: MGCD-*.apk
