@@ -291,21 +291,29 @@ class HomeActivity : Activity() {
         then()
     }
 
-    private fun openOriginalLauncher() {
-        val comp = prefs.getString("app_factory", null)
-        if (comp == null) { pickApp("factory"); return }
-        val pkg = ComponentName.unflattenFromString(comp)?.packageName
-        // Never close it if it's also the radio or sat-nav app (that would stop them)
-        fun slotPkg(slot: String) = prefs.getString("app_$slot", null)?.let { ComponentName.unflattenFromString(it)?.packageName }
-        val keep = setOf(slotPkg("radio"), slotPkg("satnav"))
-        val closePkg = if (pkg != null && pkg !in keep) pkg else null
-        if (closePkg != null) prefs.edit().putString("closeOnReturn", closePkg).apply()
-        launch("factory")
+    private fun slotPkg(slot: String) =
+        prefs.getString("app_$slot", null)?.let { ComponentName.unflattenFromString(it)?.packageName }
+
+    /**
+     * Opens an app that gets force-closed when the floating Home button brings her back
+     * (the original launcher and the Ford SatNav, so they don't hog the 2GB of memory).
+     * Never closes the radio or CarPlay, even if they live in the same app.
+     */
+    private fun openAndCloseOnReturn(slot: String) {
+        val pkg = slotPkg(slot)
+        if (pkg == null) { pickApp(slot); return }
+        val keep = setOf(slotPkg("radio"), slotPkg("carplay"))
+        if (pkg !in keep) prefs.edit().putString("closeOnReturn", pkg).apply()
+        launch(slot)
     }
 
     private fun openApp(slot: String) {
-        if (slot == "factory") { withOverlayPermission { openOriginalLauncher() }; return }
-        withOverlayPermission { launch(slot) }
+        withOverlayPermission {
+            when (slot) {
+                "factory", "satnav" -> openAndCloseOnReturn(slot)
+                else -> launch(slot)
+            }
+        }
     }
 
     private fun launch(slot: String) {
