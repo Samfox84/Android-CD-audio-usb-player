@@ -95,6 +95,15 @@ class HomeActivity : Activity() {
         super.onPause()
     }
 
+    // Any other app now covers Fiesta Home (CarPlay, Radio, Ford SatNav, original launcher...):
+    // show the floating Home button on top of it. onResume hides it again.
+    override fun onStop() {
+        super.onStop()
+        if (FloatingBackService.canShow(this)) {
+            FloatingBackService.show(this, prefs.getString("closeOnReturn", null))
+        }
+    }
+
     @Deprecated("Launcher: Back only closes the CD screen")
     override fun onBackPressed() {
         if (cdOverlay.visibility == View.VISIBLE) cdOverlay.visibility = View.GONE
@@ -126,7 +135,7 @@ class HomeActivity : Activity() {
         val top = FrameLayout(this)
         // Logo = button to the unit's original launcher (car settings live there)
         val logoBox = FrameLayout(this).apply {
-            setOnClickListener { openOriginalLauncher() }
+            setOnClickListener { openApp("factory") }
             setOnLongClickListener { pickApp("factory"); true }
         }
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true }
@@ -262,35 +271,44 @@ class HomeActivity : Activity() {
     // ---------------------------------------------------------------- opening apps
 
     /** Logo button: opens the unit's original launcher with a floating Home button on top. */
-    private fun openOriginalLauncher() {
-        val comp = prefs.getString("app_factory", null)
-        if (comp == null) { pickApp("factory"); return }
+    /** Asks once for "display over other apps" (needed for the floating Home button), then runs [then]. */
+    private fun withOverlayPermission(then: () -> Unit) {
         if (!FloatingBackService.canShow(this) && !prefs.getBoolean("overlayAsked", false)) {
             prefs.edit().putBoolean("overlayAsked", true).apply()
             AlertDialog.Builder(this)
                 .setTitle("Allow the floating Home button")
-                .setMessage("To show a Home button on top of the original launcher, allow Fiesta Home to \"display over other apps\" on the next screen, then press Back.")
+                .setMessage("To show a Home button on top of CarPlay, the radio, the sat-nav and the original launcher, allow Fiesta Home to \"display over other apps\" on the next screen, then press Back.")
                 .setPositiveButton("OK") { _, _ ->
                     runCatching {
                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 }
-                .setNegativeButton("Not now") { _, _ -> openOriginalLauncher() }
+                .setNegativeButton("Not now") { _, _ -> then() }
                 .show()
             return
         }
+        then()
+    }
+
+    private fun openOriginalLauncher() {
+        val comp = prefs.getString("app_factory", null)
+        if (comp == null) { pickApp("factory"); return }
         val pkg = ComponentName.unflattenFromString(comp)?.packageName
         // Never close it if it's also the radio or sat-nav app (that would stop them)
         fun slotPkg(slot: String) = prefs.getString("app_$slot", null)?.let { ComponentName.unflattenFromString(it)?.packageName }
         val keep = setOf(slotPkg("radio"), slotPkg("satnav"))
         val closePkg = if (pkg != null && pkg !in keep) pkg else null
-        openApp("factory")
         if (closePkg != null) prefs.edit().putString("closeOnReturn", closePkg).apply()
-        FloatingBackService.show(this, closePkg)
+        launch("factory")
     }
 
     private fun openApp(slot: String) {
+        if (slot == "factory") { withOverlayPermission { openOriginalLauncher() }; return }
+        withOverlayPermission { launch(slot) }
+    }
+
+    private fun launch(slot: String) {
         val comp = prefs.getString("app_$slot", null)
         if (comp == null) { pickApp(slot); return }
         val cn = ComponentName.unflattenFromString(comp)

@@ -19,7 +19,9 @@ Made by Sam Fox. Free and open source (GPL-3.0).
   calls pause it. Steering-wheel media buttons work through Android's media controls.
   If the unit hides Android's "Allow USB access?" pop-up, a platform-signed build grants itself access (same fix as MG CD).
 - **Logo**: tap to open the unit's original launcher (car settings, radio); long-press to choose which app.
-  A floating, draggable Home button sits on top; tap it to come back and close the original launcher.
+- **Floating Home button**: whenever another app is on screen (CarPlay, Radio, Ford SatNav, the original
+  launcher) a draggable round Home button sits on top; tap it to come back. If it was the original launcher,
+  that gets closed so it isn't left running.
 - **Setup menu**: long-press the clock (choose apps, auto-open CarPlay at start-up, CD auto-play,
   all apps, Android settings).
 - **Logo**: copy your own `logo.png` into the folder shown in the setup menu.
