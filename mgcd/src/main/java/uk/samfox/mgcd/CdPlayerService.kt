@@ -185,14 +185,34 @@ class CdPlayerService : Service() {
         }.apply { name = "cd-poll"; isDaemon = true; start() }
     }
 
+    /**
+     * Grants this app USB access without the system dialog, using the platform signature.
+     * UsbManager.grantPermission(UsbDevice) is a system method guarded by MANAGE_USB (which a
+     * platform-signed app holds); it isn't in the public SDK so it's called by reflection.
+     * Returns true if the app has permission afterwards.
+     */
+    private fun tryGrantUsb(dev: android.hardware.usb.UsbDevice): Boolean {
+        if (usb.hasPermission(dev)) return true
+        return try {
+            usb.javaClass.getMethod("grantPermission", android.hardware.usb.UsbDevice::class.java)
+                .invoke(usb, dev)
+            usb.hasPermission(dev)
+        } catch (e: Throwable) {
+            Log.w(TAG, "self-grant USB unavailable: ${e.javaClass.simpleName}")
+            false
+        }
+    }
+
     private fun pollOnce() {
         var d = drive
         if (d == null) {
             val dev = findDriveDevice()
             if (dev == null) { setStatus(CdState.Status.NO_DRIVE); return }
             if (!usb.hasPermission(dev)) {
-                setStatus(CdState.Status.WAITING_PERMISSION)
-                if (!permissionAsked) {
+                // The MG head unit suppresses the system USB permission dialog, so as a
+                // platform-signed app we grant ourselves access directly. The normal dialog is
+                // kept only as a fallback for a non-platform install.
+                if (!tryGrantUsb(dev) && !permissionAsked) {
                     permissionAsked = true
                     val pi = PendingIntent.getBroadcast(
                         this, 0, Intent(ACTION_USB_PERMISSION).setPackage(packageName),
@@ -200,7 +220,7 @@ class CdPlayerService : Service() {
                     )
                     usb.requestPermission(dev, pi)
                 }
-                return
+                if (!usb.hasPermission(dev)) { setStatus(CdState.Status.WAITING_PERMISSION); return }
             }
             d = UsbScsiDrive.open(usb, dev)
             drive = d

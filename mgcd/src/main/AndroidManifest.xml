@@ -4,6 +4,9 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Platform-signed: lets the app grant itself USB access without the system dialog
+         (the MG head unit suppresses that dialog). Ignored on a non-platform install. -->
+    <uses-permission android:name="android.permission.MANAGE_USB" />
     <!-- The floating controls bar that sits on top of CarPlay / the map -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
