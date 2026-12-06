@@ -185,12 +185,28 @@ class CdPlayerService : Service() {
         }.apply { name = "cd-poll"; isDaemon = true; start() }
     }
 
+    /**
+     * Same fix as MG CD: some head units hide Android's "Allow USB access?" pop-up.
+     * If this app is ever signed with the unit's platform key it can grant itself access
+     * silently. On a normal install this just fails quietly and the usual pop-up is used.
+     */
+    private fun tryGrantUsb(dev: android.hardware.usb.UsbDevice): Boolean {
+        if (usb.hasPermission(dev)) return true
+        return try {
+            usb.javaClass.getMethod("grantPermission", android.hardware.usb.UsbDevice::class.java).invoke(usb, dev)
+            usb.hasPermission(dev)
+        } catch (e: Throwable) {
+            Log.w(TAG, "self-grant USB unavailable: ${e.javaClass.simpleName}")
+            false
+        }
+    }
+
     private fun pollOnce() {
         var d = drive
         if (d == null) {
             val dev = findDriveDevice()
             if (dev == null) { setStatus(CdState.Status.NO_DRIVE); return }
-            if (!usb.hasPermission(dev)) {
+            if (!usb.hasPermission(dev) && !tryGrantUsb(dev)) {
                 setStatus(CdState.Status.WAITING_PERMISSION)
                 if (!permissionAsked) {
                     permissionAsked = true

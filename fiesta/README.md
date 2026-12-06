@@ -6,15 +6,18 @@ Made by Sam Fox. Free and open source (GPL-3.0).
 ```
 [logo]            12:34            Thu 3 Dec
 ┌──────────┐  ┌──────────┐  ┌──────────┐
-│ CarPlay  │  │    CD    │  │  Radio   │
-│          │  │ Track 3  │  │          │
+│          │  │          │  │  Radio   │
+│ CarPlay  │  │    CD    │  └──────────┘
+│          │  │ Track 3  │  ┌──────────┐
+│          │  │          │  │Ford SatNav│
 └──────────┘  └──────────┘  └──────────┘
 ```
 
-- **CarPlay / Radio**: tap to open; the first tap (or a long-press) asks which installed app to use.
+- **CarPlay / Radio / Ford SatNav**: tap to open; the first tap (or a long-press) asks which installed app to use.
 - **CD**: plays music CDs from a USB slot-loading drive, in the background, so CarPlay stays on screen.
   A disc starts playing as soon as it goes in and resumes where it left off. Sat-nav voices dip the music;
   calls pause it. Steering-wheel media buttons work through Android's media controls.
+  If the unit hides Android's "Allow USB access?" pop-up, a platform-signed build grants itself access (same fix as MG CD).
 - **Logo**: tap to open the unit's original launcher (car settings, radio); long-press to choose which app.
   A floating, draggable Home button sits on top; tap it to come back and close the original launcher.
 - **Setup menu**: long-press the clock (choose apps, auto-open CarPlay at start-up, CD auto-play,

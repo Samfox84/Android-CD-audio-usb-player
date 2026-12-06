@@ -28,11 +28,11 @@ import java.io.File
 
 /**
  * Fiesta Home: logo (top left), time (top middle), date (top right),
- * then three equal panels: CarPlay · CD · Radio.
+ * then three equal panels: CarPlay · CD · Radio / Ford SatNav (right box split in two).
  *
  * Tap the logo to open the unit's original launcher (its car settings, radio, etc.).
  * Long-press the time for the setup menu (choose apps, all apps, Android settings).
- * Long-press the logo, CarPlay or Radio to choose which app it opens.
+ * Long-press the logo, CarPlay, Radio or Ford SatNav to choose which app it opens.
  */
 class HomeActivity : Activity() {
 
@@ -160,7 +160,13 @@ class HomeActivity : Activity() {
         val cd = buildPanel("CD", "", { showCdScreen() }, null)
         cdSubtitle = cd.getChildAt(1) as TextView
         row.addView(cd, panelParams())
-        row.addView(buildPanel("Radio", null, { openApp("radio") }, { pickApp("radio") }), panelParams())
+        // Right-hand box split in two: Radio on top, Ford SatNav underneath
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        right.addView(buildPanel("Radio", null, { openApp("radio") }, { pickApp("radio") }, 34f),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { bottomMargin = dp(8) })
+        right.addView(buildPanel("Ford SatNav", null, { openApp("satnav") }, { pickApp("satnav") }, 30f),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
+        row.addView(right, panelParams())
         col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(10) })
         return col
     }
@@ -169,7 +175,7 @@ class HomeActivity : Activity() {
         marginStart = dp(8); marginEnd = dp(8)
     }
 
-    private fun buildPanel(title: String, subtitle: String?, onTap: () -> Unit, onLong: (() -> Unit)?): LinearLayout {
+    private fun buildPanel(title: String, subtitle: String?, onTap: () -> Unit, onLong: (() -> Unit)?, titleSize: Float = 40f): LinearLayout {
         val p = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -185,7 +191,7 @@ class HomeActivity : Activity() {
             setOnClickListener { onTap() }
             if (onLong != null) setOnLongClickListener { onLong(); true }
         }
-        p.addView(text(40f, textMain, bold = true).apply { this.text = title })
+        p.addView(text(titleSize, textMain, bold = true).apply { this.text = title; gravity = Gravity.CENTER })
         val sub = text(18f, textDim).apply { this.text = subtitle ?: "" }
         p.addView(sub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         if (subtitle == null) sub.visibility = View.GONE
@@ -275,9 +281,10 @@ class HomeActivity : Activity() {
             return
         }
         val pkg = ComponentName.unflattenFromString(comp)?.packageName
-        // Never close it if it's also the radio app (that would stop the radio)
-        val radioPkg = prefs.getString("app_radio", null)?.let { ComponentName.unflattenFromString(it)?.packageName }
-        val closePkg = if (pkg != null && pkg != radioPkg) pkg else null
+        // Never close it if it's also the radio or sat-nav app (that would stop them)
+        fun slotPkg(slot: String) = prefs.getString("app_$slot", null)?.let { ComponentName.unflattenFromString(it)?.packageName }
+        val keep = setOf(slotPkg("radio"), slotPkg("satnav"))
+        val closePkg = if (pkg != null && pkg !in keep) pkg else null
         openApp("factory")
         if (closePkg != null) prefs.edit().putString("closeOnReturn", closePkg).apply()
         FloatingBackService.show(this, closePkg)
@@ -318,6 +325,7 @@ class HomeActivity : Activity() {
             .setTitle(when (slot) {
                 "carplay" -> "Which app is CarPlay?"
                 "radio" -> "Which app is the radio?"
+                "satnav" -> "Which app is the Ford SatNav?"
                 else -> "Which app should the logo open? (usually the original launcher)"
             })
             .setItems(apps.map { it.first }.toTypedArray()) { _, which ->
@@ -347,6 +355,7 @@ class HomeActivity : Activity() {
         val items = arrayOf(
             "Choose the CarPlay app",
             "Choose the Radio app",
+            "Choose the Ford SatNav app",
             "Choose what the logo opens (original launcher)",
             "Open CarPlay when the car starts: " + (if (autoCp) "ON" else "OFF"),
             "Play a CD as soon as it goes in: " + (if (autoCd) "ON" else "OFF"),
@@ -360,12 +369,13 @@ class HomeActivity : Activity() {
                 when (which) {
                     0 -> pickApp("carplay")
                     1 -> pickApp("radio")
-                    2 -> pickApp("factory")
-                    3 -> prefs.edit().putBoolean("autoCarPlay", !autoCp).apply()
-                    4 -> prefs.edit().putBoolean("cdAutoPlay", !autoCd).apply()
-                    5 -> showAllApps()
-                    6 -> startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    7 -> loadLogo()
+                    2 -> pickApp("satnav")
+                    3 -> pickApp("factory")
+                    4 -> prefs.edit().putBoolean("autoCarPlay", !autoCp).apply()
+                    5 -> prefs.edit().putBoolean("cdAutoPlay", !autoCd).apply()
+                    6 -> showAllApps()
+                    7 -> startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    8 -> loadLogo()
                 }
             }
             .setNegativeButton("Close", null)
