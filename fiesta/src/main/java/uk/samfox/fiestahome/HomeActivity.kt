@@ -30,9 +30,11 @@ import java.io.File
  * Fiesta Home: logo (top left), time (top middle), date (top right),
  * then three equal panels: CarPlay · CD · Radio / Ford SatNav (right box split in two).
  *
- * Tap the logo to open the unit's original launcher (its car settings, radio, etc.).
+ * Tap the logo for the Settings screen: Head unit settings (the unit's original launcher)
+ * and Car settings (the unit's own car/CAN settings screen, until we build our own).
  * Long-press the time for the setup menu (choose apps, all apps, Android settings).
- * Long-press the logo, CarPlay, Radio or Ford SatNav to choose which app it opens.
+ * Long-press CarPlay, Radio, Ford SatNav or a settings button to choose what it opens.
+ * Long-press the logo to choose the logo picture.
  */
 class HomeActivity : Activity() {
 
@@ -40,6 +42,7 @@ class HomeActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var cdSubtitle: TextView
     private lateinit var cdOverlay: View
+    private lateinit var settingsOverlay: View
     private lateinit var cdStatus: TextView
     private lateinit var cdTime: TextView
     private lateinit var playButton: TextView
@@ -63,6 +66,8 @@ class HomeActivity : Activity() {
         root.addView(buildHome())
         cdOverlay = buildCdScreen().also { it.visibility = View.GONE }
         root.addView(cdOverlay)
+        settingsOverlay = buildSettingsScreen().also { it.visibility = View.GONE }
+        root.addView(settingsOverlay)
         setContentView(root)
         CdPlayerService.send(this, CdPlayerService.ACTION_RESCAN)
     }
@@ -73,6 +78,7 @@ class HomeActivity : Activity() {
             CdPlayerService.send(this, CdPlayerService.ACTION_RESCAN)
         } else {
             cdOverlay.visibility = View.GONE // pressing Home always returns to the three panels
+            settingsOverlay.visibility = View.GONE
         }
     }
 
@@ -107,6 +113,7 @@ class HomeActivity : Activity() {
     @Deprecated("Launcher: Back only closes the CD screen")
     override fun onBackPressed() {
         if (cdOverlay.visibility == View.VISIBLE) cdOverlay.visibility = View.GONE
+        if (settingsOverlay.visibility == View.VISIBLE) settingsOverlay.visibility = View.GONE
     }
 
     // ---------------------------------------------------------------- layout
@@ -133,19 +140,19 @@ class HomeActivity : Activity() {
 
         // Top bar: logo · time · date
         val top = FrameLayout(this)
-        // Logo = button to the unit's original launcher (car settings live there)
+        // Logo = button to the Settings screen (head unit settings / car settings)
         val logoBox = FrameLayout(this).apply {
-            setOnClickListener { openApp("factory") }
-            setOnLongClickListener { pickApp("factory"); true }
+            setOnClickListener { settingsOverlay.visibility = View.VISIBLE }
+            setOnLongClickListener { chooseLogoPicture(); true }
         }
-        logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true }
+        logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START }
         logoBox.addView(logo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         logoPlaceholder = text(18f, textDim).apply {
             this.text = "⚙ Car"
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
         }
         logoBox.addView(logoPlaceholder, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        top.addView(logoBox, FrameLayout.LayoutParams(dp(140), dp(48), Gravity.START or Gravity.CENTER_VERTICAL))
+        top.addView(logoBox, FrameLayout.LayoutParams(dp(150), dp(52), Gravity.START or Gravity.CENTER_VERTICAL))
         val time = TextClock(this).apply {
             format12Hour = "HH:mm"; format24Hour = "HH:mm"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
@@ -243,6 +250,29 @@ class HomeActivity : Activity() {
         return col
     }
 
+    // ---------------------------------------------------------------- Settings screen (tap the logo)
+
+    private fun buildSettingsScreen(): View {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            isClickable = true
+            setPadding(dp(16), dp(10), dp(16), dp(16))
+        }
+        val back = text(22f, accent).apply {
+            this.text = "‹  Home"
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(8), dp(24), dp(8))
+            setOnClickListener { settingsOverlay.visibility = View.GONE }
+        }
+        col.addView(back, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(buildPanel("Head unit", "settings", { openApp("factory") }, { pickApp("factory") }), panelParams())
+        row.addView(buildPanel("Car", "settings", { openApp("carsettings") }, { pickScreen("carsettings") }), panelParams())
+        col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(10) })
+        return col
+    }
+
     // ---------------------------------------------------------------- CD
 
     private fun showCdScreen() {
@@ -301,7 +331,7 @@ class HomeActivity : Activity() {
      */
     private fun openAndCloseOnReturn(slot: String) {
         val pkg = slotPkg(slot)
-        if (pkg == null) { pickApp(slot); return }
+        if (pkg == null) { if (slot == "carsettings") pickScreen(slot) else pickApp(slot); return }
         val keep = setOf(slotPkg("radio"), slotPkg("carplay"))
         if (pkg !in keep) prefs.edit().putString("closeOnReturn", pkg).apply()
         launch(slot)
@@ -310,7 +340,7 @@ class HomeActivity : Activity() {
     private fun openApp(slot: String) {
         withOverlayPermission {
             when (slot) {
-                "factory", "satnav" -> openAndCloseOnReturn(slot)
+                "factory", "satnav", "carsettings" -> openAndCloseOnReturn(slot)
                 else -> launch(slot)
             }
         }
@@ -318,7 +348,7 @@ class HomeActivity : Activity() {
 
     private fun launch(slot: String) {
         val comp = prefs.getString("app_$slot", null)
-        if (comp == null) { pickApp(slot); return }
+        if (comp == null) { if (slot == "carsettings") pickScreen(slot) else pickApp(slot); return }
         val cn = ComponentName.unflattenFromString(comp)
         try {
             startActivity(Intent(Intent.ACTION_MAIN).setComponent(cn)
@@ -352,11 +382,52 @@ class HomeActivity : Activity() {
                 "carplay" -> "Which app is CarPlay?"
                 "radio" -> "Which app is the radio?"
                 "satnav" -> "Which app is the Ford SatNav?"
-                else -> "Which app should the logo open? (usually the original launcher)"
+                else -> "Which app has the head unit settings? (usually the original launcher)"
             })
             .setItems(apps.map { it.first }.toTypedArray()) { _, which ->
                 prefs.edit().putString("app_$slot", apps[which].second.flattenToString()).apply()
                 Toast.makeText(this, "Saved: ${apps[which].first}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /**
+     * Two-step chooser for a screen inside an app, e.g. the unit's own car settings page,
+     * which often has no icon of its own. Step 1: the app. Step 2: the screen in it.
+     */
+    private fun pickScreen(slot: String) {
+        val pm = packageManager
+        val hint = Regex("car|can|setting|vehicle|tpms|tyre|tire|auto|launcher", RegexOption.IGNORE_CASE)
+        val apps = pm.getInstalledApplications(0)
+            .filter { it.packageName != packageName }
+            .map { (pm.getApplicationLabel(it).toString() + "  ·  " + it.packageName) to it.packageName }
+            .sortedWith(compareBy({ !hint.containsMatchIn(it.first) }, { it.first.lowercase() }))
+        AlertDialog.Builder(this)
+            .setTitle("Car settings: which app is it in?")
+            .setItems(apps.map { it.first }.toTypedArray()) { _, which ->
+                val pkg = apps[which].second
+                val acts = runCatching {
+                    pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_ACTIVITIES).activities
+                }.getOrNull().orEmpty()
+                    .filter { it.exported && it.permission == null }
+                    .map { a ->
+                        val short = a.name.substringAfterLast('.')
+                        (a.loadLabel(pm).toString() + "  ·  " + short) to ComponentName(pkg, a.name)
+                    }
+                    .sortedWith(compareBy({ !hint.containsMatchIn(it.first) }, { it.first.lowercase() }))
+                if (acts.isEmpty()) {
+                    Toast.makeText(this, "That app has no screens that can be opened. Try another.", Toast.LENGTH_LONG).show()
+                    return@setItems
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Which screen? (tap one, then try the Car button)")
+                    .setItems(acts.map { it.first }.toTypedArray()) { _, w ->
+                        prefs.edit().putString("app_$slot", acts[w].second.flattenToString()).apply()
+                        Toast.makeText(this, "Saved: ${acts[w].first}", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Back") { _, _ -> pickScreen(slot) }
+                    .show()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -382,12 +453,13 @@ class HomeActivity : Activity() {
             "Choose the CarPlay app",
             "Choose the Radio app",
             "Choose the Ford SatNav app",
-            "Choose what the logo opens (original launcher)",
+            "Choose the head unit settings app (original launcher)",
+            "Choose the car settings screen",
             "Open CarPlay when the car starts: " + (if (autoCp) "ON" else "OFF"),
             "Play a CD as soon as it goes in: " + (if (autoCd) "ON" else "OFF"),
             "All apps",
             "Android settings",
-            "Logo: put logo.png in " + logoFile().parent,
+            "Choose the logo picture",
         )
         AlertDialog.Builder(this)
             .setTitle("Fiesta Home setup")
@@ -397,11 +469,12 @@ class HomeActivity : Activity() {
                     1 -> pickApp("radio")
                     2 -> pickApp("satnav")
                     3 -> pickApp("factory")
-                    4 -> prefs.edit().putBoolean("autoCarPlay", !autoCp).apply()
-                    5 -> prefs.edit().putBoolean("cdAutoPlay", !autoCd).apply()
-                    6 -> showAllApps()
-                    7 -> startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    8 -> loadLogo()
+                    4 -> pickScreen("carsettings")
+                    5 -> prefs.edit().putBoolean("autoCarPlay", !autoCp).apply()
+                    6 -> prefs.edit().putBoolean("cdAutoPlay", !autoCd).apply()
+                    7 -> showAllApps()
+                    8 -> startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    9 -> chooseLogoPicture()
                 }
             }
             .setNegativeButton("Close", null)
@@ -426,6 +499,30 @@ class HomeActivity : Activity() {
 
     private fun logoFile(): File = File(getExternalFilesDir(null) ?: filesDir, "logo.png")
 
+    /** Opens the unit's picture/file picker; the chosen image becomes the logo (long-press the logo). */
+    private fun chooseLogoPicture() {
+        runCatching {
+            startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+                .addCategory(Intent.CATEGORY_OPENABLE), REQ_LOGO)
+        }.onFailure {
+            Toast.makeText(this, "No picture picker here. Copy logo.png to " + logoFile().parent, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Plain Activity API, fine for this app")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != REQ_LOGO || resultCode != RESULT_OK || uri == null) return
+        runCatching {
+            contentResolver.openInputStream(uri)!!.use { input ->
+                logoFile().outputStream().use { input.copyTo(it) }
+            }
+            loadLogo()
+            Toast.makeText(this, "Logo saved", Toast.LENGTH_SHORT).show()
+        }.onFailure { Toast.makeText(this, "Couldn't read that picture", Toast.LENGTH_LONG).show() }
+    }
+
     private fun loadLogo() {
         val f = logoFile()
         if (f.exists()) {
@@ -436,5 +533,9 @@ class HomeActivity : Activity() {
             logo.visibility = View.INVISIBLE
             logoPlaceholder.visibility = View.VISIBLE
         }
+    }
+
+    companion object {
+        private const val REQ_LOGO = 42
     }
 }
