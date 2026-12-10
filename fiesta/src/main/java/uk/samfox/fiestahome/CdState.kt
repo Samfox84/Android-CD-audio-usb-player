@@ -31,7 +31,7 @@ object CdState {
         Status.NO_DRIVE -> "No CD drive"
         Status.WAITING_PERMISSION -> "Allow the CD drive"
         Status.NO_DISC -> "No disc"
-        Status.LOADING -> "Reading disc…"
+        Status.LOADING -> "Loading CD…"
         Status.READY -> "$trackCount tracks"
         Status.PLAYING -> "Track $track of $trackCount"
         Status.PAUSED -> "Paused · Track $track"

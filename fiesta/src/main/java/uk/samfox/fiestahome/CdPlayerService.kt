@@ -18,6 +18,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.SystemClock
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -36,6 +37,7 @@ import java.util.concurrent.TimeUnit
 class CdPlayerService : Service() {
 
     companion object {
+        private const val LOADING_GRACE_MS = 8_000L
         private const val TAG = "FiestaCd"
         const val ACTION_TOGGLE = "uk.samfox.fiestahome.TOGGLE"
         const val ACTION_PLAY = "uk.samfox.fiestahome.PLAY"
@@ -70,6 +72,9 @@ class CdPlayerService : Service() {
     @Volatile private var tracks: List<TocTrack> = emptyList()
     @Volatile private var discId: String = ""
     @Volatile private var permissionAsked = false
+    /** When the drive last looked like a disc was on its way in (for showing "Loading CD…"). */
+    @Volatile private var loadingSince = 0L
+    private var loadAttempts = 0
 
     // Playback
     @Volatile private var running = true
@@ -224,19 +229,48 @@ class CdPlayerService : Service() {
         }
         // While playing, the reader notices problems itself; don't disturb the drive.
         if (wantPlay && tracks.isNotEmpty()) return
-        val ready = try {
-            d.testUnitReady(); true
+        val notReady: ScsiException? = try {
+            d.testUnitReady(); null
         } catch (e: ScsiException) {
             if (e.senseKey == -1) { driveLost("CD drive not responding"); return }
-            false
+            e
         }
-        if (!ready) {
+        if (notReady != null) {
             if (tracks.isNotEmpty()) { stopReader(); tracks = emptyList(); discId = "" }
-            setStatus(CdState.Status.NO_DISC)
+            val now = SystemClock.elapsedRealtime()
+            if (isNoDisc(notReady)) {
+                // Right after a disc goes in, some drives say "no disc" for a moment before spinning up:
+                // keep showing "Loading CD…" for a little while instead of flicking to "No disc".
+                if (now - loadingSince > LOADING_GRACE_MS) setStatus(CdState.Status.NO_DISC)
+            } else {
+                // Spinning up / disc just changed / still reading: that's a disc on its way in
+                loadingSince = now
+                setStatus(CdState.Status.LOADING)
+                loadAttempts = 0
+            }
             return
         }
-        if (tracks.isEmpty()) loadDisc(d)
+        if (tracks.isEmpty()) {
+            try {
+                loadDisc(d)
+                loadAttempts = 0
+            } catch (e: ScsiException) {
+                if (e.senseKey == -1) { driveLost("CD drive not responding"); return }
+                // The drive said "ready" but can't give the track list yet: keep trying for a while
+                loadingSince = SystemClock.elapsedRealtime()
+                if (++loadAttempts < 15) {
+                    setStatus(CdState.Status.LOADING)
+                } else {
+                    loadAttempts = 0
+                    CdState.message = "Can't read this disc"
+                    setStatus(CdState.Status.ERROR)
+                }
+            }
+        }
     }
+
+    /** Sense "medium not present" (ASC 3A): the drive really has no disc in it. */
+    private fun isNoDisc(e: ScsiException) = e.senseKey == 2 && e.asc == 0x3A
 
     private fun loadDisc(d: UsbScsiDrive) {
         setStatus(CdState.Status.LOADING)
@@ -362,9 +396,20 @@ class CdPlayerService : Service() {
                     d.readCd(readLba, count).also { failures = 0 }
                 } catch (e: ScsiException) {
                     if (e.senseKey == -1) { driveLost("CD drive not responding"); break }
-                    if (e.senseKey == 2) { // not ready: disc removed
+                    if (isNoDisc(e)) { // disc removed
                         tracks = emptyList(); discId = ""; wantPlay = false
                         setStatus(CdState.Status.NO_DISC); updateSession(); break
+                    }
+                    if (e.senseKey == 2 || e.senseKey == 6) {
+                        // Spinning back up (or the drive noticed a change): wait a moment and try again,
+                        // without counting it as a bad bit of disc
+                        if (e.senseKey == 6 && e.asc == 0x28) { // a different disc went in
+                            tracks = emptyList(); discId = ""; wantPlay = false
+                            loadingSince = SystemClock.elapsedRealtime()
+                            setStatus(CdState.Status.LOADING); updateSession(); break
+                        }
+                        try { Thread.sleep(300) } catch (ie: InterruptedException) { break }
+                        continue
                     }
                     failures++
                     if (failures < 4) continue // retry the same sectors
