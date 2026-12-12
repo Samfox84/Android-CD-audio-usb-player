@@ -420,7 +420,10 @@ class ToolkitActivity : Activity() {
     private fun autoRun() {
         val build = Updater.myBuild(this)
         if (prefs.getInt("autoRanBuild", -1) == build) { Vlog.info("first look already sent for build $build (Send everything tab to send again)"); return }
-        Vlog.info("In 10 seconds: automatic first look (read-only) → report to the server. Press Stop to skip.")
+        Vlog.info("In 15 seconds: the full first look starts and sends everything to the server: self-test, signing keys, full report, " +
+            "every app's APK, every readable system file, partition images (if root), then tries to switch on ADB over WiFi " +
+            "so the next stages can be done from the server without going to the car. Takes 10-40 min - keep the engine running " +
+            "or the unit powered. Press Stop to skip.")
         main.postDelayed({
             if (Task.cancelled) { Task.cancelled = false; Vlog.info("first look skipped"); return@postDelayed }
             runJob("First look") {
@@ -428,11 +431,22 @@ class ToolkitActivity : Activity() {
                 Actions.selfTest(this, s)
                 Facts.fullReport(this, s)
                 s.putText("toolkit-log.txt", Vlog.all())
+                Vlog.step("first look 2/4: every app's APK")
+                Copier.apks(this, s)
+                s.putText("toolkit-log.txt", Vlog.all())
+                Vlog.step("first look 3/4: every readable system file")
+                Copier.systemFiles(s)
+                if (Priv.suPath != null) Copier.partitions(s)
+                s.putText("toolkit-log.txt", Vlog.all())
+                Vlog.step("first look 4/4: ADB over WiFi (so the rest can be done from the server)")
+                Adb.wifiOn(this)
+                s.putText("summary-after-adb.txt", Facts.summary(this))
+                s.putText("toolkit-log.txt", Vlog.all())
                 prefs.edit().putInt("autoRanBuild", build).apply()
                 Vlog.ok("first look sent. Tell Claude it's done.")
                 main.post { showOverview() }
             }
-        }, 10000)
+        }, 15000)
     }
 
     /** What to do next, worked out from what the unit turned out to support. Each is one tap and asks first. */
