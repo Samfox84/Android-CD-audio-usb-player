@@ -103,8 +103,7 @@ class ToolkitActivity : Activity() {
         Task.onChange = { main.post { stopBtn.isEnabled = Task.running != null } }
         stopBtn.isEnabled = false
 
-        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
+        askForEverything()
 
         Vlog.info("Fiesta Toolkit started. Every step shows here: ▶ doing · ✓ worked · ✗ failed (with why) · ! warning")
         Vlog.info("Power: platform key ${if (Priv.platformKey(this)) "MATCHES" else "doesn't match"}, root ${Priv.suPath ?: "none"}, uid ${android.os.Process.myUid()}")
@@ -409,6 +408,36 @@ class ToolkitActivity : Activity() {
             Vlog.ok("USB folder chosen: $u"); showSetup()
         }
         if (requestCode == 7) { if (resultCode == RESULT_OK) startFirewall() else Vlog.fail("firewall permission refused") }
+    }
+
+    /**
+     * Asks Android for every permission an app is allowed to ask for, straight away, so no job trips up later.
+     * (Higher powers than these only come from the unit's platform key or root - the toolkit uses those
+     * automatically when they're there, and the log says when they aren't.)
+     */
+    private fun askForEverything() {
+        if (Build.VERSION.SDK_INT < 23) return
+        val wanted = packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions
+            ?.filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+            ?.filter { runCatching { packageManager.getPermissionInfo(it, 0).protectionLevel and android.content.pm.PermissionInfo.PROTECTION_MASK_BASE == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS }.getOrDefault(false) }
+            .orEmpty()
+        if (wanted.isNotEmpty()) { Vlog.info("asking for: ${wanted.joinToString { it.substringAfterLast('.') }} - tap Allow on each"); requestPermissions(wanted.toTypedArray(), 1) }
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (!pm.isIgnoringBatteryOptimizations(packageName)) runCatching {
+            Vlog.info("asking to never be paused by battery saving (long copies need this) - tap Allow")
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        }.onFailure { Vlog.info("battery-saving exemption not available here: ${Vlog.why(it)}") }
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls() && !prefs.getBoolean("askedInstall", false)) {
+            prefs.edit().putBoolean("askedInstall", true).apply()
+            main.postDelayed({ runCatching {
+                Vlog.info("allow 'install unknown apps' for the toolkit so it can update itself - switch it on, then press Back")
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } }, 4000)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        permissions.forEachIndexed { i, p -> if (grantResults.getOrNull(i) == android.content.pm.PackageManager.PERMISSION_GRANTED) Vlog.ok("granted ${p.substringAfterLast('.')}") else Vlog.fail("refused ${p.substringAfterLast('.')}") }
     }
 
     // ------------------------------------------------------------------ automatic first look + next steps
