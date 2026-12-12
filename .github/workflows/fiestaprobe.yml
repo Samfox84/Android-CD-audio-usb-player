@@ -1,0 +1,66 @@
+# Builds Fiesta Probe (fiestaprobe/) - a diagnostics app for the Fiesta head unit - and publishes
+# both APKs (plain + system) as a pre-release.
+name: Fiesta Probe
+
+on:
+  push:
+    branches: [main, "claude/fiesta-home"]
+    paths: ["fiestaprobe/**", ".github/workflows/fiestaprobe.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fiestaprobe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # The other modules in this repo use compileSdk 37, which Gradle needs present to configure the project
+      - name: Install Android SDK platform 37
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          d="$ANDROID_HOME/platforms"
+          if [ ! -d "$d/android-37" ]; then
+            pkg=$("$sdk" --list 2>/dev/null | grep -o 'platforms;android-37[^ |]*' | sort -u | head -1)
+            [ -n "$pkg" ] || { echo "platforms;android-37 is not available"; exit 1; }
+            yes | "$sdk" --install "$pkg" > /dev/null
+            name=${pkg#platforms;}
+            [ "$name" = "android-37" ] || cp -r "$d/$name" "$d/android-37"
+            [ -d "$d/android-36" ] || yes | "$sdk" --install "platforms;android-36" > /dev/null
+            sed -e 's#platforms;android-36#platforms;android-37#' \
+                -e 's#<api-level>36</api-level>#<api-level>37</api-level>#' \
+                -e 's#Android SDK Platform 36#Android SDK Platform 37#' \
+                "$d/android-36/package.xml" > "$d/android-37/package.xml"
+          fi
+          [ -d "$d/android-35" ] || yes | "$sdk" --install "platforms;android-35" > /dev/null
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Build both probe APKs
+        run: ./gradlew --no-daemon :fiestaprobe:assemblePlainDebug :fiestaprobe:assembleSystemDebug -PprobeBuild=${{ github.run_number }}
+      - name: Rename APKs
+        run: |
+          cp fiestaprobe/build/outputs/apk/plain/debug/*.apk  "FiestaProbe-0.1.${{ github.run_number }}.apk"
+          cp fiestaprobe/build/outputs/apk/system/debug/*.apk "FiestaProbe-SYSTEM-0.1.${{ github.run_number }}.apk"
+      - name: Publish pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fiesta-probe-v0.1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Fiesta Probe 0.1.${{ github.run_number }}
+          prerelease: true
+          make_latest: false
+          body: |
+            Diagnostics for the Fiesta head unit. Install FiestaProbe first. If it says the platform key matches,
+            FiestaProbe-SYSTEM can do more. Signed with the PUBLIC AOSP platform test key.
+          files: FiestaProbe-*.apk
