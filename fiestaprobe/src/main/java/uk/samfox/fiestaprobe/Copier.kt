@@ -20,15 +20,16 @@ object Copier {
         Vlog.info("${apps.size} apps, ${items.size} APK files, ${human(total)} to copy to ${sink.name}")
         var done = 0L
         var ok = 0
-        items.forEachIndexed { i, it ->
+        items.forEachIndexed { i, item ->
             Task.checkCancel()
-            val dest = "apks/${it.pkg}/${it.file.name}"
+            val dest = "apks/${item.pkg}/${item.file.name}"
             val start = done
+            val len = item.file.length()
             runCatching {
-                FileInputStream(it.file).use { inp -> sink.put(dest, inp, it.file.length()) { b -> Progress.set("APK ${i + 1}/${items.size}: ${it.pkg}", start + b, total) } }
-            }.onSuccess { ok++; Vlog.ok("$dest (${human(it.file.length())})") }
-                .onFailure { e -> if (e is InterruptedException) throw e; Vlog.fail("${it.file} — ${Vlog.why(e)}") }
-            done = start + it.file.length()
+                FileInputStream(item.file).use { inp -> sink.put(dest, inp, len) { b -> Progress.set("APK ${i + 1}/${items.size}: ${item.pkg}", start + b, total) } }
+            }.onSuccess { ok++; Vlog.ok("$dest (${human(len)})") }
+                .onFailure { e -> if (e is InterruptedException) throw e; Vlog.fail("${item.file} — ${Vlog.why(e)}") }
+            done = start + len
         }
         sink.putText("apks/apps.tsv", apps.joinToString("\n") { "${it.pkg}\t${it.label}\t${it.version}\t${if (it.system) "system" else "user"}\t${it.apk}" })
         Vlog.ok("APKs: $ok of ${items.size} copied")
