@@ -1,0 +1,368 @@
+package uk.samfox.fiestaprobe
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Fiesta Toolkit: see everything about the head unit, strip it down, block apps from the internet,
+ * copy apps/system files/partitions to a USB stick or the home server, switch on ADB, control the CD drive.
+ * Every step is written to the log panel at the bottom, with the reason when something can't be done.
+ */
+class ToolkitActivity : Activity() {
+
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var prefs: SharedPreferences
+    private lateinit var content: LinearLayout
+    private lateinit var logView: TextView
+    private lateinit var logScroll: ScrollView
+    private lateinit var bar: ProgressBar
+    private lateinit var barText: TextView
+    private lateinit var stopBtn: Button
+    private val logBuf = StringBuilder()
+    private var watching = false
+
+    private val bg = Color.rgb(16, 18, 22)
+    private val panel = Color.rgb(32, 36, 44)
+    private val accent = Color.rgb(90, 170, 255)
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    // ------------------------------------------------------------------ set-up
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        prefs = getSharedPreferences("toolkit", MODE_PRIVATE)
+        Vlog.file = File(filesDir, "toolkit-log.txt")
+
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun tab(t: String, f: () -> Unit) = tabs.addView(button(t) { f() })
+        tab("Overview") { showOverview() }
+        tab("Send everything") { showSend() }
+        tab("Apps") { showApps("suggested") }
+        tab("Firewall") { showFirewall() }
+        tab("Connections") { showConnections() }
+        tab("Copy") { showCopy() }
+        tab("USB & CD") { showUsb() }
+        tab("ADB") { showAdb() }
+        tab("Fiesta Home") { showFiestaHome() }
+        tab("Setup") { showSetup() }
+        root.addView(HorizontalScrollView(this).apply { addView(tabs) })
+
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(10), dp(6)) }
+        root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 58f))
+
+        val status = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(panel); setPadding(dp(8), dp(2), dp(8), dp(2)) }
+        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
+        barText = TextView(this).apply { setTextColor(Color.WHITE); textSize = 12f; text = "Idle" }
+        stopBtn = button("Stop") { Task.cancelled = true; Vlog.warn("stopping after the current file…") }
+        status.addView(bar, LinearLayout.LayoutParams(dp(180), -2))
+        status.addView(barText, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        status.addView(button("Send log") { runJob("Send log") { val s = sink("log") ?: return@runJob; s.putText("toolkit-log.txt", Vlog.all()) } })
+        status.addView(stopBtn)
+        root.addView(status)
+
+        logView = TextView(this).apply { setTextColor(Color.rgb(200, 220, 200)); typeface = Typeface.MONOSPACE; textSize = 11f; setPadding(dp(8), dp(4), dp(8), dp(4)); setTextIsSelectable(true) }
+        logScroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(logView) }
+        root.addView(logScroll, LinearLayout.LayoutParams(-1, 0, 42f))
+        setContentView(root)
+
+        Vlog.listener = { l -> main.post { appendLog(l) } }
+        Progress.listener = { label, done, total -> main.post { showProgress(label, done, total) } }
+        Task.onChange = { main.post { stopBtn.isEnabled = Task.running != null } }
+        stopBtn.isEnabled = false
+
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
+
+        Vlog.info("Fiesta Toolkit started. Every step shows here: ▶ doing · ✓ worked · ✗ failed (with why) · ! warning")
+        Vlog.info("Power: platform key ${if (Priv.platformKey(this)) "MATCHES" else "doesn't match"}, root ${Priv.suPath ?: "none"}, uid ${android.os.Process.myUid()}")
+        showOverview()
+    }
+
+    override fun onDestroy() { Vlog.listener = null; Progress.listener = null; watching = false; super.onDestroy() }
+
+    private fun appendLog(l: String) {
+        logBuf.append(l).append('\n')
+        if (logBuf.length > 60000) logBuf.delete(0, logBuf.length - 50000)
+        logView.text = logBuf
+        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun showProgress(label: String, done: Long, total: Long) {
+        if (label.isEmpty()) { bar.isIndeterminate = false; bar.progress = 0; barText.text = if (Task.running == null) "Idle" else "${Task.running}…"; return }
+        if (total <= 0) { bar.isIndeterminate = true; barText.text = label; return }
+        bar.isIndeterminate = false
+        bar.progress = (done * 1000 / total).toInt().coerceIn(0, 1000)
+        val big = total > 1_000_000
+        barText.text = "$label  ·  ${if (big) human(done) else done.toString()} of ${if (big) human(total) else total.toString()} (${done * 100 / total}%)"
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun button(t: String, f: () -> Unit) = Button(this).apply { text = t; isAllCaps = false; textSize = 14f; setOnClickListener { f() } }
+
+    private fun clear(title: String) {
+        content.removeAllViews()
+        content.addView(TextView(this).apply { text = title; setTextColor(accent); textSize = 20f; setTypeface(typeface, Typeface.BOLD) })
+    }
+    private fun text(t: String, mono: Boolean = false, color: Int = Color.WHITE) = content.addView(TextView(this).apply {
+        text = t; setTextColor(color); textSize = if (mono) 12f else 14f; if (mono) typeface = Typeface.MONOSPACE; setTextIsSelectable(true); setPadding(0, dp(4), 0, dp(4))
+    })
+    private fun row(vararg b: Pair<String, () -> Unit>) = content.addView(LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        b.forEach { (t, f) -> addView(button(t, f)) }
+    })
+    private fun confirm(title: String, msg: String, yes: String = "Go", f: () -> Unit) {
+        AlertDialog.Builder(this).setTitle(title).setMessage(msg).setPositiveButton(yes) { _, _ -> f() }.setNegativeButton("Cancel", null).show()
+    }
+    private fun runJob(name: String, f: () -> Unit) = Task.run(name, f)
+    private fun session(kind: String) = "fiesta-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.UK).format(Date())}-$kind"
+
+    /** Where files go: USB stick, server or both (Setup tab). Returns null (and says why) if nothing is set up. */
+    private fun sink(kind: String): Sink? {
+        val s = session(kind)
+        val list = ArrayList<Sink>()
+        val mode = prefs.getString("dest", "server") ?: "server"
+        if (mode != "usb") prefs.getString("server", "192.168.1.199:8765")?.takeIf { it.isNotBlank() }?.let {
+            val p = ServerSink.ping(it)
+            if (p.startsWith("fiesta")) { list.add(ServerSink(it, s)); Vlog.ok("server $it is ready ($p)") }
+            else Vlog.fail("server $it: $p — is fiesta-receiver running on the server? (Setup tab explains)")
+        }
+        if (mode != "server") prefs.getString("usbTree", null)?.let { list.add(UsbSink(this, Uri.parse(it), s)) }
+            ?: run { if (mode != "server") Vlog.fail("no USB stick folder chosen yet (Setup tab → Pick USB folder)") }
+        if (list.isEmpty()) { Vlog.fail("nowhere to save: set up the server or a USB stick in the Setup tab"); return null }
+        Vlog.info("saving to: ${list.joinToString { it.name }} in folder $s")
+        return if (list.size == 1) list[0] else MultiSink(list)
+    }
+
+    // ------------------------------------------------------------------ screens
+
+    private fun showOverview() {
+        clear("Overview")
+        text(Facts.summary(this), mono = true)
+        row("Refresh" to { showOverview() }, "Send everything to the server" to { showSend() })
+    }
+
+    private fun showSend() {
+        clear("Send everything")
+        text("Collects every detail about the unit (settings, apps, permissions, services, logs, connections, USB, " +
+            "kernel, build files, Fiesta Home's crash) into about 30 text files, and saves them to the server/USB " +
+            "(choose in Setup). Takes about a minute. Nothing on the unit is changed.")
+        row("Collect & send report" to { runJob("Full report") { val s = sink("report") ?: return@runJob; Facts.fullReport(this, s) } })
+        text("The big one: report + every app's APK + every readable system file. Several GB, 10–40 minutes.")
+        row("Report + APKs + system files" to {
+            confirm("Copy everything?", "This copies several GB. Keep the unit powered (engine running or on a charger). You can press Stop at any time.") {
+                runJob("Everything") {
+                    val s = sink("everything") ?: return@runJob
+                    Facts.fullReport(this, s); Copier.apks(this, s); Copier.systemFiles(s)
+                    if (Priv.suPath != null) Copier.partitions(s)
+                    s.putText("toolkit-log.txt", Vlog.all())
+                }
+            }
+        })
+    }
+
+    private fun showApps(filter: String) {
+        clear("Apps")
+        row("Suggested" to { showApps("suggested") }, "All" to { showApps("all") }, "System" to { showApps("system") },
+            "Added" to { showApps("user") }, "Disabled" to { showApps("disabled") }, "Use internet" to { showApps("net") })
+        val apps = Facts.apps(this)
+        val list = when (filter) {
+            "suggested" -> apps.filter { it.bloat != null }
+            "system" -> apps.filter { it.system }
+            "user" -> apps.filter { !it.system }
+            "disabled" -> apps.filter { !it.enabled }
+            "net" -> apps.filter { it.internet }
+            else -> apps
+        }
+        val blocked = FirewallVpn.blocked(this)
+        text("${list.size} of ${apps.size} apps. Tap one for options. " +
+            (if (filter == "suggested") "These match known phone-home / China-market / memory-hungry patterns. Nothing changes until you choose." else ""))
+        if (filter == "suggested" && list.isNotEmpty()) row(
+            "Disable all HIGH-risk" to { bulk(list.filter { it.bloat?.risk == "HIGH" && it.enabled }) },
+            "Disable all suggested" to { bulk(list.filter { it.enabled && !(it.bloat?.reason ?: "").contains("check") }) },
+            "Block all from internet" to { list.filter { it.internet }.forEach { FirewallVpn.setBlocked(this, it.pkg, true) }; Vlog.ok("added ${list.count { it.internet }} apps to the firewall - start it in the Firewall tab"); showApps(filter) },
+        )
+        for (a in list) {
+            val tags = listOfNotNull(if (a.system) "system" else "added", if (!a.enabled) "DISABLED" else null, if (a.internet) "net" else null,
+                if (a.home) "HOME" else null, if (a.pkg in blocked) "BLOCKED" else null).joinToString(" · ")
+            content.addView(TextView(this).apply {
+                text = "${a.label}\n  ${a.pkg} · $tags" + (a.bloat?.let { "\n  ⚑ ${it.risk}: ${it.reason}" } ?: "")
+                setTextColor(when { !a.enabled -> Color.GRAY; a.bloat?.risk == "HIGH" -> Color.rgb(255, 140, 120); a.bloat != null -> Color.rgb(255, 210, 120); else -> Color.WHITE })
+                textSize = 14f; setPadding(dp(4), dp(8), dp(4), dp(8))
+                setBackgroundColor(panel); layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) }
+                setOnClickListener { appMenu(a, filter) }
+            })
+        }
+    }
+
+    private fun bulk(list: List<Facts.App>) {
+        if (list.isEmpty()) { Vlog.info("nothing to do"); return }
+        confirm("Disable ${list.size} apps?", list.joinToString("\n") { "• ${it.label} (${it.pkg})" } +
+            "\n\nDisabling is fully reversible (Apps → Disabled → Enable). If something stops working, re-enable it.", "Disable") {
+            runJob("Disable ${list.size} apps") { list.forEachIndexed { i, a -> Task.checkCancel(); Progress.set("Disabling ${a.pkg}", i + 1L, list.size.toLong()); Priv.setEnabled(this, a.pkg, false) } }
+        }
+    }
+
+    private fun appMenu(a: Facts.App, back: String) {
+        val blocked = a.pkg in FirewallVpn.blocked(this)
+        val items = arrayListOf<Pair<String, () -> Unit>>()
+        items += (if (a.enabled) "Disable" else "Enable") to { runJob("${if (a.enabled) "Disable" else "Enable"} ${a.pkg}") { Priv.setEnabled(this, a.pkg, !a.enabled) } }
+        items += "Force stop" to { runJob("Force stop ${a.pkg}") { Priv.forceStop(this, a.pkg) } }
+        items += (if (blocked) "Allow internet (firewall)" else "Block internet (firewall)") to {
+            FirewallVpn.setBlocked(this, a.pkg, !blocked); if (FirewallVpn.active) FirewallVpn.start(this) else Vlog.info("start the firewall in the Firewall tab")
+        }
+        items += "Uninstall (keeps factory copy)" to { confirm("Uninstall ${a.label}?", "Removes it for this user. Restore with 'Restore' later, or a factory reset brings it back.") { runJob("Uninstall ${a.pkg}") { Priv.uninstall(this, a.pkg) } } }
+        items += "Restore (undo uninstall)" to { runJob("Restore ${a.pkg}") { Priv.reinstall(a.pkg) } }
+        items += "Copy its APK" to { runJob("Copy APK ${a.pkg}") { val s = sink("apk") ?: return@runJob; Copier.apks(this, s, listOf(a.pkg)) } }
+        items += "Open Android's app page" to { runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.pkg}"))) }.onFailure { Vlog.fail(Vlog.why(it)) } }
+        AlertDialog.Builder(this)
+            .setTitle(a.label)
+            .setMessage("${a.pkg}\nversion ${a.version}\n${if (a.system) "system app" else "added app"} · uid ${a.uid} · ${human(a.size)}\n${a.apk}" +
+                (a.bloat?.let { "\n\n⚑ ${it.risk}: ${it.reason}" } ?: "") + if (Bloat.protectedApp(a.pkg)) "\n\nLooks like something the car needs - be careful." else "")
+            .setItems(items.map { it.first }.toTypedArray()) { _, w -> items[w].second(); main.postDelayed({ if (Task.running == null) showApps(back) }, 1500) }
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun showFirewall() {
+        clear("Firewall (no root needed)")
+        val list = FirewallVpn.blocked(this)
+        text("Status: ${if (FirewallVpn.active) "ON - ${FirewallVpn.dropped} packets thrown away" else "off"}\n" +
+            "Blocked apps can't reach the internet at all. CarPlay, your phone and the home network are never touched. " +
+            "Android shows a small key icon while it's on. It starts again by itself after a reboot.")
+        row("Start" to { startFirewall() }, "Stop" to { FirewallVpn.setWanted(this, false); FirewallVpn.stop(this); main.postDelayed({ showFirewall() }, 800) },
+            "Block all suggested" to { Facts.apps(this).filter { it.bloat != null && it.internet }.forEach { FirewallVpn.setBlocked(this, it.pkg, true) }; showFirewall() })
+        text("${list.size} blocked (tap to unblock):")
+        list.sorted().forEach { p -> content.addView(button("✕ $p") { FirewallVpn.setBlocked(this, p, false); if (FirewallVpn.active) FirewallVpn.start(this); showFirewall() }) }
+    }
+
+    private fun startFirewall() {
+        val i = VpnService.prepare(this)
+        if (i != null) { Vlog.info("Android asks once to allow the firewall - tap OK"); startActivityForResult(i, 7); return }
+        FirewallVpn.setWanted(this, true); FirewallVpn.start(this)
+        if (Priv.platformKey(this)) runCatching {
+            Settings.Secure.putString(contentResolver, "always_on_vpn_app", packageName)
+            Vlog.ok("set as always-on VPN (survives reboots, can't be closed by other apps)")
+        }.onFailure { Vlog.info("always-on VPN not set: ${Vlog.why(it)}") }
+        main.postDelayed({ showFirewall() }, 1200)
+    }
+
+    private fun showConnections() {
+        clear("Connections")
+        text("Live view of who is talking to what. '<- INTERNET' marks traffic leaving the car. Watch logs new ones with their web name.")
+        row("Snapshot" to { showConnections() }, (if (watching) "Stop watching" else "Watch every 5 s") to { watching = !watching; if (watching) watch(); showConnections() })
+        val snap = Net.snapshot(this)
+        text(if (snap.isEmpty()) "(no connections visible)" else snap.joinToString("\n"), mono = true)
+    }
+
+    private fun watch() {
+        val seen = HashSet<String>()
+        Thread {
+            Vlog.step("watching connections (every 5 s)")
+            while (watching) {
+                for (c in Net.snapshot(this)) if (c.public && seen.add("${c.uid}|${c.remote}")) Vlog.warn("NET ${c.app} -> ${c.remote} (${Net.name(c.remoteIp)}) ${c.state}")
+                Thread.sleep(5000)
+            }
+            Vlog.info("stopped watching connections")
+        }.apply { isDaemon = true; start() }
+    }
+
+    private fun showCopy() {
+        clear("Copy to USB / server")
+        text("Destination: ${prefs.getString("dest", "server")} (change in Setup). Every file is listed in the log, with a running total.")
+        row("All app APKs" to { runJob("Copy APKs") { val s = sink("apks") ?: return@runJob; Copier.apks(this, s) } },
+            "System files (no root)" to { confirm("Copy system files?", "Copies every readable file in /system, /vendor, /product… (often 2–4 GB).") { runJob("Copy system files") { val s = sink("system") ?: return@runJob; Copier.systemFiles(s) } } })
+        row("Partition images (root only)" to { runJob("Partition images") { val s = sink("partitions") ?: return@runJob; Copier.partitions(s) } },
+            "Fiesta Home crash + log" to { runJob("Crash log") { val s = sink("crash") ?: return@runJob; s.putText("fiesta-home-crash.txt", Facts.fiestaHomeCrash()); s.putText("toolkit-log.txt", Vlog.all()) } })
+        text(if (Priv.suPath == null) "No root on this unit, so whole-partition images aren't possible; 'System files' gets everything readable instead." else "Root found: partition images available.")
+    }
+
+    private fun showUsb() {
+        clear("USB & CD")
+        val drives = Cd.drives(this)
+        text("CD/USB drives: ${drives.size}. Spin down stops the disc when you're not playing (saves power).")
+        drives.forEach { d -> row("${d.productName ?: d.deviceName}:" to {}, "Spin down" to { runJob("CD spin down") { Cd.startStop(this, d, 0) } },
+            "Spin up" to { runJob("CD spin up") { Cd.startStop(this, d, 1) } }, "Eject" to { runJob("CD eject") { Cd.startStop(this, d, 2) } }) }
+        text("USB devices in the kernel (tap Off/On to try switching one off by software):")
+        Cd.sysDevices().forEach { (path, label) -> text(label, mono = true); row("Off" to { runJob("USB off") { Cd.authorize(path, false) } }, "On" to { runJob("USB on") { Cd.authorize(path, true) } }) }
+        row("Refresh" to { showUsb() })
+    }
+
+    private fun showAdb() {
+        clear("ADB (developer connection)")
+        text("Now: adbd=${Priv.prop("init.svc.adbd")} · WiFi port 5555 ${if (Net.portOpen(5555)) "OPEN" else "closed"} · IP ${Facts.ip()}")
+        row("Turn on ADB over WiFi" to { runJob("ADB over WiFi") { Adb.wifiOn(this) } },
+            "USB to 'device' mode" to { runJob("USB device mode") { Adb.usbDeviceMode(this) } },
+            "USB back to normal" to { runJob("USB host mode") { Adb.usbHostMode() } })
+        row("Open Developer options" to { runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }.onFailure { Vlog.fail(Vlog.why(it)) } }, "Refresh" to { showAdb() })
+        text("After 'device' mode, use the cable to the Mac/server and run 'adb devices'. Put USB back to normal afterwards, or the CD drive and USB sockets won't work.")
+    }
+
+    private fun showFiestaHome() {
+        clear("Fiesta Home")
+        text(Facts.fiestaHomeCrash().take(8000), mono = true)
+        row("Send crash to server/USB" to { runJob("Crash log") { val s = sink("crash") ?: return@runJob; s.putText("fiesta-home-crash.txt", Facts.fiestaHomeCrash()); s.putText("toolkit-log.txt", Vlog.all()) } },
+            "Force stop it" to { runJob("Stop Fiesta Home") { Priv.forceStop(this, "uk.samfox.fiestahome") } },
+            "Clear its data" to { runJob("Clear Fiesta Home") { Priv.tryCmd("pm clear", "pm clear uk.samfox.fiestahome") } })
+        row("Uninstall it" to { runCatching { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:uk.samfox.fiestahome"))) } },
+            "Make it the home screen" to { runJob("Set home") { Priv.tryCmd("set home", "cmd package set-home-activity uk.samfox.fiestahome/.HomeActivity") } },
+            "Refresh" to { showFiestaHome() })
+    }
+
+    private fun showSetup() {
+        clear("Setup")
+        text("Where to save: ${prefs.getString("dest", "server")}")
+        row("Server" to { prefs.edit().putString("dest", "server").apply(); showSetup() }, "USB stick" to { prefs.edit().putString("dest", "usb").apply(); showSetup() },
+            "Both" to { prefs.edit().putString("dest", "both").apply(); showSetup() })
+        text("Server address (the MacBook server running fiesta-receiver):")
+        val edit = EditText(this).apply { setText(prefs.getString("server", "192.168.1.199:8765")); setTextColor(Color.WHITE); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+        content.addView(edit, LinearLayout.LayoutParams(-1, -2))
+        row("Save" to { prefs.edit().putString("server", edit.text.toString().trim()).apply(); Vlog.ok("server set to ${edit.text}") },
+            "Test" to { val a = edit.text.toString().trim(); Thread { Vlog.info("server $a: ${ServerSink.ping(a)}") }.start() })
+        text("USB stick: ${prefs.getString("usbTree", null) ?: "not chosen"}")
+        row("Pick USB folder" to { runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 9) }.onFailure { Vlog.fail("no folder picker: ${Vlog.why(it)}") } })
+        text("Tip: plug the stick in, press 'Pick USB folder', choose the stick (top-left menu if needed), then 'Use this folder'.")
+    }
+
+    @Deprecated("plain Activity API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 9 && resultCode == RESULT_OK && data?.data != null) {
+            val u = data.data!!
+            runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            prefs.edit().putString("usbTree", u.toString()).apply()
+            Vlog.ok("USB folder chosen: $u"); showSetup()
+        }
+        if (requestCode == 7) { if (resultCode == RESULT_OK) startFirewall() else Vlog.fail("firewall permission refused") }
+    }
+}

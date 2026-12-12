@@ -50,17 +50,17 @@ jobs:
         run: ./gradlew --no-daemon :fiestaprobe:assemblePlainDebug :fiestaprobe:assembleSystemDebug -PprobeBuild=${{ github.run_number }}
       - name: Rename APKs
         run: |
-          cp fiestaprobe/build/outputs/apk/plain/debug/*.apk  "FiestaProbe-0.1.${{ github.run_number }}.apk"
-          cp fiestaprobe/build/outputs/apk/system/debug/*.apk "FiestaProbe-SYSTEM-0.1.${{ github.run_number }}.apk"
+          cp fiestaprobe/build/outputs/apk/plain/debug/*.apk  "FiestaToolkit-0.2.${{ github.run_number }}.apk"
+          cp fiestaprobe/build/outputs/apk/system/debug/*.apk "FiestaToolkit-SYSTEM-0.2.${{ github.run_number }}.apk"
       - name: Publish pre-release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fiesta-probe-v0.1.${{ github.run_number }}
+          tag_name: fiesta-toolkit-v0.2.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: Fiesta Probe 0.1.${{ github.run_number }}
+          name: Fiesta Toolkit 0.2.${{ github.run_number }}
           prerelease: true
           make_latest: false
           body: |
-            Diagnostics for the Fiesta head unit. Install FiestaProbe first. If it says the platform key matches,
-            FiestaProbe-SYSTEM can do more. Signed with the PUBLIC AOSP platform test key.
-          files: FiestaProbe-*.apk
+            Diagnostics for the Fiesta head unit. Install FiestaToolkit. If its Overview says the platform key matches,
+            the SYSTEM build can do even more. Signed with the PUBLIC AOSP platform test key.
+          files: FiestaToolkit-*.apk

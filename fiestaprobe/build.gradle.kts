@@ -19,7 +19,7 @@ android {
         minSdk = 21
         targetSdk = 28
         versionCode = (findProperty("probeBuild") as String?)?.toIntOrNull() ?: 1
-        versionName = "0.1." + ((findProperty("probeBuild") as String?) ?: "0")
+        versionName = "0.2." + ((findProperty("probeBuild") as String?) ?: "0")
     }
 
     // "plain": installs on anything. "system": also runs as the Android system user, which only
