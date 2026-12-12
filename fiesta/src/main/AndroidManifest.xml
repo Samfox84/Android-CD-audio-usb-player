@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.MANAGE_USB" tools:ignore="ProtectedPermissions" />
 
     <application
+        android:name=".FiestaApp"
         android:allowBackup="false"
         android:icon="@drawable/ic_home"
         android:label="@string/app_name"

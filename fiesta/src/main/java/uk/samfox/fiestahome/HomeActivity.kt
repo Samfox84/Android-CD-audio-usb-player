@@ -69,7 +69,38 @@ class HomeActivity : Activity() {
         settingsOverlay = buildSettingsScreen().also { it.visibility = View.GONE }
         root.addView(settingsOverlay)
         setContentView(root)
-        CdPlayerService.send(this, CdPlayerService.ACTION_RESCAN)
+        safeMode = FiestaApp.inSafeMode(this)
+        if (!safeMode) runCatching { CdPlayerService.send(this, CdPlayerService.ACTION_RESCAN) }
+        showLastCrash()
+    }
+
+    /** True after 3 crashes in 2 minutes: CD player, floating button and auto-CarPlay stay off. */
+    private var safeMode = false
+
+    /** If Fiesta Home crashed last time, show what went wrong so it can be photographed and fixed. */
+    private fun showLastCrash() {
+        val f = FiestaApp.crashFile(this)
+        if (!f.exists() && !safeMode) return
+        val report = runCatching { f.readText() }.getOrDefault("")
+        val body = TextView(this).apply {
+            text = (if (safeMode) "SAFE MODE: it crashed several times, so the CD player, floating Home button " +
+                "and auto-CarPlay are switched off for now.\n\n" else "") +
+                report.ifBlank { "(no details saved)" }
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(body) }
+        AlertDialog.Builder(this)
+            .setTitle("Fiesta Home crashed – please photograph this")
+            .setView(scroll)
+            .setPositiveButton("Done (clear it)") { _, _ ->
+                FiestaApp.clearCrashes(this)
+                if (safeMode) recreate()
+            }
+            .setNegativeButton("Keep for later", null)
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -87,9 +118,9 @@ class HomeActivity : Activity() {
         CdState.addListener(cdListener)
         refreshCd()
         loadLogo()
-        autoStartCarPlayOncePerBoot()
+        if (!safeMode) autoStartCarPlayOncePerBoot()
         // Back from the original launcher (by any route): remove the floating button and close that launcher
-        FloatingBackService.hide(this)
+        runCatching { FloatingBackService.hide(this) }
         prefs.getString("closeOnReturn", null)?.let {
             prefs.edit().remove("closeOnReturn").apply()
             FloatingBackService.closeApp(this, it)
@@ -105,8 +136,8 @@ class HomeActivity : Activity() {
     // show the floating Home button on top of it. onResume hides it again.
     override fun onStop() {
         super.onStop()
-        if (FloatingBackService.canShow(this)) {
-            FloatingBackService.show(this, prefs.getString("closeOnReturn", null))
+        if (!safeMode && FloatingBackService.canShow(this)) {
+            runCatching { FloatingBackService.show(this, prefs.getString("closeOnReturn", null)) }
         }
     }
 

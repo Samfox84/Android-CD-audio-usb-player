@@ -65,7 +65,7 @@ class CdPlayerService : Service() {
 
     private lateinit var usb: UsbManager
     private lateinit var audio: AudioManager
-    private lateinit var session: MediaSession
+    private var session: MediaSession? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     @Volatile private var drive: UsbScsiDrive? = null
@@ -110,9 +110,9 @@ class CdPlayerService : Service() {
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
             addAction(ACTION_USB_PERMISSION)
         }
-        registerReceiver(usbReceiver, f)
+        runCatching { registerReceiver(usbReceiver, f) }.onFailure { Log.w(TAG, "usb receiver", it) }
 
-        session = MediaSession(this, "FiestaCd").apply {
+        session = runCatching { MediaSession(this, "FiestaCd").apply {
             @Suppress("DEPRECATION")
             setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
             setCallback(object : MediaSession.Callback() {
@@ -122,7 +122,7 @@ class CdPlayerService : Service() {
                 override fun onSkipToNext() = nextTrack()
                 override fun onSkipToPrevious() = previousTrack()
             })
-        }
+        } }.onFailure { Log.w(TAG, "media session", it) }.getOrNull()
 
         startPolling()
         startWriter()
@@ -150,7 +150,7 @@ class CdPlayerService : Service() {
         writerThread?.interrupt()
         pollThread?.interrupt()
         runCatching { track?.release() }
-        session.release()
+        session?.release()
         @Suppress("DEPRECATION")
         audio.abandonAudioFocus(focusListener)
         drive?.close()
@@ -535,6 +535,7 @@ class CdPlayerService : Service() {
 
     private fun updateSession() {
         val playing = wantPlay
+        val session = session ?: return
         session.isActive = tracks.isNotEmpty()
         session.setPlaybackState(
             PlaybackState.Builder()
