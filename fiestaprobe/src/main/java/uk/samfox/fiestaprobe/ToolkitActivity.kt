@@ -61,6 +61,7 @@ class ToolkitActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("toolkit", MODE_PRIVATE)
+        if (prefs.getString("server", null) == "192.168.1.199:8765") prefs.edit().putString("server", "192.168.1.199:8770").apply()
         Vlog.file = File(filesDir, "toolkit-log.txt")
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
@@ -68,6 +69,7 @@ class ToolkitActivity : Activity() {
         fun tab(t: String, f: () -> Unit) = tabs.addView(button(t) { f() })
         tab("Overview") { showOverview() }
         tab("Send everything") { showSend() }
+        tab("Keys") { showKeys() }
         tab("Apps") { showApps("suggested") }
         tab("Firewall") { showFirewall() }
         tab("Connections") { showConnections() }
@@ -107,6 +109,7 @@ class ToolkitActivity : Activity() {
         Vlog.info("Fiesta Toolkit started. Every step shows here: ▶ doing · ✓ worked · ✗ failed (with why) · ! warning")
         Vlog.info("Power: platform key ${if (Priv.platformKey(this)) "MATCHES" else "doesn't match"}, root ${Priv.suPath ?: "none"}, uid ${android.os.Process.myUid()}")
         showOverview()
+        autoRun()
     }
 
     override fun onDestroy() { Vlog.listener = null; Progress.listener = null; watching = false; super.onDestroy() }
@@ -153,7 +156,7 @@ class ToolkitActivity : Activity() {
         val s = session(kind)
         val list = ArrayList<Sink>()
         val mode = prefs.getString("dest", "server") ?: "server"
-        if (mode != "usb") prefs.getString("server", "192.168.1.199:8765")?.takeIf { it.isNotBlank() }?.let {
+        if (mode != "usb") prefs.getString("server", "192.168.1.199:8770")?.takeIf { it.isNotBlank() }?.let {
             val p = ServerSink.ping(it)
             if (p.startsWith("fiesta")) { list.add(ServerSink(it, s)); Vlog.ok("server $it is ready ($p)") }
             else Vlog.fail("server $it: $p — is fiesta-receiver running on the server? (Setup tab explains)")
@@ -169,6 +172,7 @@ class ToolkitActivity : Activity() {
 
     private fun showOverview() {
         clear("Overview")
+        nextSteps()
         text(Facts.summary(this), mono = true)
         row("Refresh" to { showOverview() }, "Send everything to the server" to { showSend() })
     }
@@ -345,7 +349,7 @@ class ToolkitActivity : Activity() {
         row("Server" to { prefs.edit().putString("dest", "server").apply(); showSetup() }, "USB stick" to { prefs.edit().putString("dest", "usb").apply(); showSetup() },
             "Both" to { prefs.edit().putString("dest", "both").apply(); showSetup() })
         text("Server address (the MacBook server running fiesta-receiver):")
-        val edit = EditText(this).apply { setText(prefs.getString("server", "192.168.1.199:8765")); setTextColor(Color.WHITE); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+        val edit = EditText(this).apply { setText(prefs.getString("server", "192.168.1.199:8770")); setTextColor(Color.WHITE); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
         content.addView(edit, LinearLayout.LayoutParams(-1, -2))
         row("Save" to { prefs.edit().putString("server", edit.text.toString().trim()).apply(); Vlog.ok("server set to ${edit.text}") },
             "Test" to { val a = edit.text.toString().trim(); Thread { Vlog.info("server $a: ${ServerSink.ping(a)}") }.start() })
@@ -364,5 +368,60 @@ class ToolkitActivity : Activity() {
             Vlog.ok("USB folder chosen: $u"); showSetup()
         }
         if (requestCode == 7) { if (resultCode == RESULT_OK) startFirewall() else Vlog.fail("firewall permission refused") }
+    }
+
+    // ------------------------------------------------------------------ automatic first look + next steps
+
+    /**
+     * Once per new version: a read-only first look (power check, signing keys, full report, log) sent to the
+     * server, so Claude can see everything straight away. Nothing on the unit is changed by this.
+     */
+    private fun autoRun() {
+        val build = Updater.myBuild(this)
+        if (prefs.getInt("autoRanBuild", -1) == build) { Vlog.info("first look already sent for build $build (Send everything tab to send again)"); return }
+        Vlog.info("In 10 seconds: automatic first look (read-only) → report to the server. Press Stop to skip.")
+        main.postDelayed({
+            if (Task.cancelled) { Task.cancelled = false; Vlog.info("first look skipped"); return@postDelayed }
+            runJob("First look") {
+                val s = sink("firstlook") ?: return@runJob
+                Actions.selfTest(this, s)
+                Facts.fullReport(this, s)
+                s.putText("toolkit-log.txt", Vlog.all())
+                prefs.edit().putInt("autoRanBuild", build).apply()
+                Vlog.ok("first look sent. Tell Claude it's done.")
+                main.post { showOverview() }
+            }
+        }, 10000)
+    }
+
+    /** What to do next, worked out from what the unit turned out to support. Each is one tap and asks first. */
+    private fun nextSteps() {
+        val key = Priv.platformKey(this)
+        val root = Priv.suPath != null
+        val sys = Updater.isSystemFlavor(this)
+        val sysInstalled = Updater.installed(this, "uk.samfox.fiestaprobe.sys")
+        text("NEXT STEPS (worked out from this unit)", color = accent)
+        when {
+            key && !sys && !sysInstalled -> {
+                text("✓ The unit uses the public AOSP key, like your MG4. Install the SYSTEM build to unlock full control (app removal, ADB, settings).")
+                row("Install SYSTEM build" to { confirm("Install the SYSTEM build?", "Downloads it from GitHub and installs it next to this one.") { runJob("Install SYSTEM") { Actions.run(this, "install-system", null) } } })
+            }
+            key && !sys && sysInstalled -> {
+                text("✓ SYSTEM build is installed. Open it (\"Fiesta Toolkit (system)\") for full control.")
+                row("Open SYSTEM build" to { runCatching { startActivity(packageManager.getLaunchIntentForPackage("uk.samfox.fiestaprobe.sys")) }.onFailure { Vlog.fail(Vlog.why(it)) } })
+            }
+            key || sys || root -> text("✓ ${if (sys) "Running as the system user" else if (key) "Platform key matches" else "Root found"}: the Apps, ADB and Copy tabs can do everything. Suggested order: ADB → Turn on WiFi ADB; Apps → Disable all HIGH-risk; Firewall → Block all suggested.")
+            else -> text("This unit uses its own private keys and has no root, so Android limits what any app can do. " +
+                "What still works: the report, copying APKs/system files, the firewall (blocks apps' internet), and opening each app's page to disable it by hand. " +
+                "Send the report and Claude will pick the next route (e.g. the K2401 firmware route) with you.")
+        }
+        row("Check for a newer toolkit" to { runJob("Update check") { Actions.run(this, "update", null) } })
+    }
+
+    private fun showKeys() {
+        clear("Signing keys")
+        text("Which key signed Android and each app. Apps signed with a PUBLIC key can be replaced or extended by us, like on the MG4. " +
+            "(A private key can never be copied out of another app: APKs only contain the public half.)")
+        row("Scan" to { runJob("Key scan") { val k = Keys.scan(this); main.post { clear("Signing keys"); text(k.text, mono = true); row("Send to server" to { runJob("Send keys") { sink("keys")?.putText("signing-keys.txt", k.text) } }) } } })
     }
 }

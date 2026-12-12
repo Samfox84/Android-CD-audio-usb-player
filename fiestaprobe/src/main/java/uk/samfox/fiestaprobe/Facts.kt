@@ -116,6 +116,7 @@ object Facts {
             "logcat-crash.txt" to { Priv.run(listOf("logcat", "-d", "-b", "crash", "-v", "time"), 30).out },
             "logcat-events.txt" to { Priv.run(listOf("logcat", "-d", "-b", "events", "-v", "time", "-t", "3000"), 30).out },
             "fiesta-home-crash.txt" to { fiestaHomeCrash() },
+            "signing-keys.txt" to { Keys.scan(ctx).text },
         )
         var i = 0
         for ((name, make) in files) {
