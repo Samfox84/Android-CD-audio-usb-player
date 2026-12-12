@@ -91,6 +91,7 @@ class FirewallVpn : VpnService() {
 /** Starts the firewall again after the unit boots, if it was on. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        runCatching { Power.recordBoot(ctx) }
         if (FirewallVpn.wanted(ctx) && VpnService.prepare(ctx) == null) runCatching { FirewallVpn.start(ctx) }
     }
 }

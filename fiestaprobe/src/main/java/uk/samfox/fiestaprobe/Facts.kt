@@ -71,6 +71,8 @@ object Facts {
             appendLine(" Screen ${dm.widthPixels}x${dm.heightPixels} @${dm.densityDpi}dpi · RAM ${mi.totalMem / 1048576} MB (free ${mi.availMem / 1048576}) · storage free ${st?.let { human(it.availableBytes) } ?: "?"} of ${st?.let { human(it.totalBytes) } ?: "?"}")
             appendLine(" Fingerprint ${Build.FINGERPRINT}")
             appendLine()
+            append(Power.report(ctx))
+            appendLine()
             appendLine("ADB")
             appendLine(" adb_enabled=${runCatching { Settings.Global.getInt(ctx.contentResolver, Settings.Global.ADB_ENABLED) }.getOrDefault(-1)} · adbd=${Priv.prop("init.svc.adbd")} · usb=${Priv.prop("sys.usb.config")} (persist ${Priv.prop("persist.sys.usb.config")})")
             appendLine(" WiFi port: service=${Priv.prop("service.adb.tcp.port").ifEmpty { "-" }} persist=${Priv.prop("persist.adb.tcp.port").ifEmpty { "-" }} · 5555 open: ${if (Net.portOpen(5555)) "YES" else "no"}")
@@ -117,6 +119,17 @@ object Facts {
             "logcat-events.txt" to { Priv.run(listOf("logcat", "-d", "-b", "events", "-v", "time", "-t", "3000"), 30).out },
             "fiesta-home-crash.txt" to { fiestaHomeCrash() },
             "signing-keys.txt" to { Keys.scan(ctx).text },
+            "power-sleep.txt" to { Power.report(ctx) + "\n\n" + Power.raw() },
+            "mcu-canbus-factory.txt" to { listOf(
+                "getprop | grep -iE 'mcu|can|car|factory|customer|model|ui|style|zlink|carplay|radio|swc|key|logo|boot'",
+                "find /oem /vendor/etc /system/etc /odm /mnt/vendor /persist /product/etc -maxdepth 4 \\( -iname '*factory*' -o -iname '*config*.xml' -o -iname '*canbus*' -o -iname '*mcu*' -o -iname '*car*' -o -iname '*.ini' \\) 2>/dev/null | head -300",
+                "ls -la /dev/tty* 2>&1 | head -60",
+                "ls -la /sys/class/misc /dev/block/by-name 2>&1 | head -80",
+            ).joinToString("\n\n") { "$ $it\n" + Priv.sh(it, 60).out } },
+            "factory-config-files.txt" to { factoryFiles() },
+            "bluetooth-wifi-gps.txt" to { Priv.sh("dumpsys bluetooth_manager 2>&1 | head -150; echo; dumpsys location 2>&1 | head -120; echo; getprop | grep -iE 'bt|bluetooth|gps|gnss|wifi|wlan'").out },
+            "audio-display-input.txt" to { Priv.sh("dumpsys display 2>&1 | head -120; echo; dumpsys input 2>&1 | head -150; echo; cat /proc/asound/cards 2>&1").out },
+            "packages-disabled.txt" to { Priv.sh("pm list packages -d 2>&1; echo; pm list packages -s 2>&1 | wc -l; pm list packages -3 2>&1").out },
         )
         var i = 0
         for ((name, make) in files) {
@@ -134,6 +147,27 @@ object Facts {
                 .onFailure { Vlog.fail("report/$name: ${Vlog.why(it)}") }
         }
         runCatching { sink.putText("report/toolkit-log.txt", Vlog.all()) }
+    }
+
+    /** Small config files (factory settings, CAN box, MCU, UI) that hold the unit's set-up - copied in full. */
+    fun factoryFiles(): String {
+        val roots = listOf("/oem", "/vendor/etc", "/system/etc", "/odm/etc", "/mnt/vendor", "/persist", "/product/etc", "/data/local/tmp")
+        val hit = Regex("factory|canbus|mcu|carconfig|customer|zlink|carplay|style|ui_|launcher|logo", RegexOption.IGNORE_CASE)
+        val sb = StringBuilder()
+        var n = 0
+        fun walk(d: File, depth: Int) {
+            if (depth > 4 || n > 60) return
+            for (f in d.listFiles() ?: return) {
+                if (f.isDirectory) walk(f, depth + 1)
+                else if (hit.containsMatchIn(f.name) && f.length() in 1..200_000 && f.canRead()) {
+                    n++
+                    sb.append("\n##### ${f.path} (${f.length()} bytes)\n")
+                    sb.append(runCatching { f.readText().take(60_000) }.getOrElse { "(can't read: ${Vlog.why(it)})" })
+                }
+            }
+        }
+        roots.map(::File).filter { it.exists() }.forEach { walk(it, 0) }
+        return if (n == 0) "(no readable factory/config files found - they may need root, or use Factory settings > Export to USB)" else "$n file(s):\n$sb"
     }
 
     fun fiestaHomeCrash(): String {
