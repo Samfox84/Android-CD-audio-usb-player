@@ -61,7 +61,7 @@ class ToolkitActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("toolkit", MODE_PRIVATE)
-        if (prefs.getString("server", null) == "192.168.1.199:8765") prefs.edit().putString("server", "192.168.1.199:8770").apply()
+        if (prefs.getString("server", null) in setOf("192.168.1.199:8765", "192.168.1.199:8770")) prefs.edit().putString("server", "192.168.1.199:18770").apply()
         Vlog.file = File(filesDir, "toolkit-log.txt")
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
@@ -110,9 +110,47 @@ class ToolkitActivity : Activity() {
         Vlog.info("Power: platform key ${if (Priv.platformKey(this)) "MATCHES" else "doesn't match"}, root ${Priv.suPath ?: "none"}, uid ${android.os.Process.myUid()}")
         showOverview()
         autoRun()
+        main.postDelayed(jobPoller, 20000)
     }
 
-    override fun onDestroy() { Vlog.listener = null; Progress.listener = null; watching = false; super.onDestroy() }
+    /** Every 30 s: is there a suggested next step waiting on the server? Shown on screen for Run/Cancel. */
+    private var jobDialogOpen = false
+    private val jobPoller = object : Runnable {
+        override fun run() {
+            val base = prefs.getString("server", "") ?: ""
+            if (base.isNotBlank() && Task.running == null && !jobDialogOpen && prefs.getBoolean("jobs", true)) Thread {
+                val job = Jobs.next(this@ToolkitActivity, base)
+                if (job != null) main.post { askJob(base, job) }
+            }.start()
+            main.postDelayed(this, 30000)
+        }
+    }
+
+    private fun askJob(base: String, job: Jobs.Job) {
+        if (jobDialogOpen || isFinishing) return
+        jobDialogOpen = true
+        Vlog.warn("next step from the server: ${job.name} (${job.steps.size} step(s)) - waiting for you to tap Run or Cancel")
+        val body = TextView(this).apply {
+            text = job.steps.mapIndexed { i, st -> "${i + 1}. $st" }.joinToString("\n")
+            typeface = Typeface.MONOSPACE; textSize = 13f; setPadding(dp(16), dp(8), dp(16), dp(8)); setTextIsSelectable(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Next step from the server: ${job.name}")
+            .setView(ScrollView(this).apply { addView(body) })
+            .setCancelable(false)
+            .setPositiveButton("Run") { _, _ ->
+                jobDialogOpen = false; Jobs.markSeen(this, job.name)
+                runJob("Job ${job.name}") { Jobs.run(this, base, job) }
+            }
+            .setNegativeButton("Cancel") { _, _ ->
+                jobDialogOpen = false; Jobs.markSeen(this, job.name); Vlog.info("you cancelled ${job.name}")
+                Thread { runCatching { ServerSink(base, "jobs-out/${job.name.removeSuffix(".txt")}").putText("cancelled.txt", "Cancelled on the head unit") } }.start()
+            }
+            .setNeutralButton("Later") { _, _ -> jobDialogOpen = false; Vlog.info("${job.name} left for later") }
+            .show()
+    }
+
+    override fun onDestroy() { main.removeCallbacks(jobPoller); Vlog.listener = null; Progress.listener = null; watching = false; super.onDestroy() }
 
     private fun appendLog(l: String) {
         logBuf.append(l).append('\n')
@@ -156,7 +194,7 @@ class ToolkitActivity : Activity() {
         val s = session(kind)
         val list = ArrayList<Sink>()
         val mode = prefs.getString("dest", "server") ?: "server"
-        if (mode != "usb") prefs.getString("server", "192.168.1.199:8770")?.takeIf { it.isNotBlank() }?.let {
+        if (mode != "usb") prefs.getString("server", "192.168.1.199:18770")?.takeIf { it.isNotBlank() }?.let {
             val p = ServerSink.ping(it)
             if (p.startsWith("fiesta")) { list.add(ServerSink(it, s)); Vlog.ok("server $it is ready ($p)") }
             else Vlog.fail("server $it: $p — is fiesta-receiver running on the server? (Setup tab explains)")
@@ -349,10 +387,13 @@ class ToolkitActivity : Activity() {
         row("Server" to { prefs.edit().putString("dest", "server").apply(); showSetup() }, "USB stick" to { prefs.edit().putString("dest", "usb").apply(); showSetup() },
             "Both" to { prefs.edit().putString("dest", "both").apply(); showSetup() })
         text("Server address (the MacBook server running fiesta-receiver):")
-        val edit = EditText(this).apply { setText(prefs.getString("server", "192.168.1.199:8770")); setTextColor(Color.WHITE); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+        val edit = EditText(this).apply { setText(prefs.getString("server", "192.168.1.199:18770")); setTextColor(Color.WHITE); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
         content.addView(edit, LinearLayout.LayoutParams(-1, -2))
         row("Save" to { prefs.edit().putString("server", edit.text.toString().trim()).apply(); Vlog.ok("server set to ${edit.text}") },
             "Test" to { val a = edit.text.toString().trim(); Thread { Vlog.info("server $a: ${ServerSink.ping(a)}") }.start() })
+        text("Next steps from the server: ${if (prefs.getBoolean("jobs", true)) "ON - each one is shown here and only runs when you tap Run" else "off"}")
+        row("Turn ${if (prefs.getBoolean("jobs", true)) "off" else "on"}" to { prefs.edit().putBoolean("jobs", !prefs.getBoolean("jobs", true)).apply(); showSetup() },
+            "Forget seen steps" to { prefs.edit().remove("jobsSeen").apply(); Vlog.ok("seen-steps list cleared") })
         text("USB stick: ${prefs.getString("usbTree", null) ?: "not chosen"}")
         row("Pick USB folder" to { runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 9) }.onFailure { Vlog.fail("no folder picker: ${Vlog.why(it)}") } })
         text("Tip: plug the stick in, press 'Pick USB folder', choose the stick (top-left menu if needed), then 'Use this folder'.")
