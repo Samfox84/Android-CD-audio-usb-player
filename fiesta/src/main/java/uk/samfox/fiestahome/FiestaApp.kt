@@ -12,9 +12,7 @@ import java.util.Locale
 
 /**
  * Catches any crash, writes it to crash.txt (and a copy in Android/data/uk.samfox.fiestahome/files),
- * so Fiesta Home can show it on screen next time it opens. If it crashes 3 times within
- * 2 minutes, Fiesta Home starts in "safe mode" (no CD player, no floating button, no auto CarPlay)
- * so the unit is always usable.
+ * so Fiesta Toolkit can send it to the server.
  */
 class FiestaApp : Application() {
 
