@@ -62,14 +62,12 @@ object CarSetup {
         Updater.downloadAndInstall(ctx, url, "Fiesta Home ($tag)")
     }
 
-    /** Makes Fiesta Home the home screen. */
+    /** Makes Fiesta Home the home screen. On this unit the home buttons ignore that, so the home-button fix does the real work. */
     fun setHome(ctx: Context) {
         Vlog.step("Make Fiesta Home the home screen")
         if (!Updater.installed(ctx, "uk.samfox.fiestahome")) return Vlog.fail("Fiesta Home isn't installed yet")
         if (Priv.tryCmd("set home", "cmd package set-home-activity uk.samfox.fiestahome/.HomeActivity")) return
-        // Fallback: Android's own chooser - pick Fiesta Home, then "Always"
-        Vlog.info("opening Android's home chooser: pick Fiesta Home, then Always")
-        ctx.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        Vlog.info("Android won't let the toolkit set the default home here - not needed: the home-button fix below handles it")
     }
 
     /**

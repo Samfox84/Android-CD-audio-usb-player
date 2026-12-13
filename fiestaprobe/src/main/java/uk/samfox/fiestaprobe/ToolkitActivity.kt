@@ -473,7 +473,10 @@ class ToolkitActivity : Activity() {
      */
     private fun autoRun() {
         val build = Updater.myBuild(this)
-        if (prefs.getInt("autoRanBuild", -1) == build) { Vlog.info("first look already sent for build $build (Send everything tab to send again)"); return }
+        if (prefs.getInt("autoRanBuild", -1) >= 0) {
+            // One first look is enough: updates no longer start another 10-40 min upload (it flattened the battery).
+            Vlog.info("first look already sent (Send everything tab to send again)"); return
+        }
         Vlog.info("In 15 seconds: the full first look starts and sends everything to the server: self-test, signing keys, full report, " +
             "every app's APK, every readable system file, partition images (if root), then tries to switch on ADB over WiFi " +
             "so the next stages can be done from the server without going to the car. Takes 10-40 min - keep the engine running " +
