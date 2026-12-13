@@ -16,7 +16,10 @@
         android:allowBackup="false"
         android:icon="@drawable/ic_home"
         android:label="@string/app_name"
-        android:theme="@style/FiestaTheme">
+        android:theme="@style/FiestaTheme"
+        android:hardwareAccelerated="false">
+        <!-- Software drawing: this unit's PowerVR graphics driver crashed Fiesta Home
+             ("double-close of file descriptor" in Surface::queueBuffer, libIMGegl). -->
 
         <!-- The home screen (launcher). Also opens when a USB CD drive is plugged in. -->
         <activity

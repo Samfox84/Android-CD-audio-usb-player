@@ -45,6 +45,27 @@ object Updater {
         best
     }.onFailure { Vlog.fail("update check: ${Vlog.why(it)} (needs internet)") }.getOrNull()
 
+    /** Newest release whose tag starts with [prefix] (e.g. "fiesta-home-v"): its APK download link. */
+    fun latestAsset(prefix: String): Pair<String, String>? = runCatching {
+        val c = URL(API).openConnection() as HttpURLConnection
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        c.connectTimeout = 10000; c.readTimeout = 20000
+        val arr = JSONArray(c.inputStream.bufferedReader().readText())
+        var best: Pair<Int, Pair<String, String>>? = null
+        for (i in 0 until arr.length()) {
+            val r = arr.getJSONObject(i)
+            val tag = r.optString("tag_name")
+            if (!tag.startsWith(prefix)) continue
+            val build = tag.substringAfterLast('.').toIntOrNull() ?: continue
+            val assets = r.optJSONArray("assets") ?: continue
+            for (j in 0 until assets.length()) {
+                val a = assets.getJSONObject(j)
+                if (a.optString("name").endsWith(".apk") && (best == null || build > best.first)) best = build to (tag to a.optString("browser_download_url"))
+            }
+        }
+        best?.second
+    }.onFailure { Vlog.fail("release check: ${Vlog.why(it)}") }.getOrNull()
+
     fun myBuild(ctx: Context): Int = runCatching {
         val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
         if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode

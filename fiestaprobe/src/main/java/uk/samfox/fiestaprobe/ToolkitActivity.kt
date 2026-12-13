@@ -67,6 +67,7 @@ class ToolkitActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun tab(t: String, f: () -> Unit) = tabs.addView(button(t) { f() })
+        tab("Fiesta set-up") { showCarSetup() }
         tab("Overview") { showOverview() }
         tab("Send everything") { showSend() }
         tab("Keys") { showKeys() }
@@ -107,7 +108,7 @@ class ToolkitActivity : Activity() {
 
         Vlog.info("Fiesta Toolkit started. Every step shows here: ▶ doing · ✓ worked · ✗ failed (with why) · ! warning")
         Vlog.info("Power: platform key ${if (Priv.platformKey(this)) "MATCHES" else "doesn't match"}, root ${Priv.suPath ?: "none"}, uid ${android.os.Process.myUid()}")
-        showOverview()
+        showCarSetup()
         autoRun()
         main.postDelayed(jobPoller, 20000)
     }
@@ -212,6 +213,27 @@ class ToolkitActivity : Activity() {
         nextSteps()
         text(Facts.summary(this), mono = true)
         row("Refresh" to { showOverview() }, "Send everything to the server" to { showSend() })
+    }
+
+    private fun showCarSetup() {
+        clear("Fiesta set-up")
+        text("Everything for the car, in order. Each step says what it does in the log below.")
+        text("1. Stop the unit draining the battery", color = accent)
+        text("It's sleeping instead of switching off (12½ h of sleep measured overnight). In Factory settings enter 16176699, " +
+            "find 'Sleep power off' and choose 'Power off after sleeping for 2 hours'. Set 'ACC Delayed Shutdown' to the lowest if it's there.")
+        row("Open Factory settings" to { runCatching { CarSetup.openFactorySettings(this) }.onFailure { Vlog.fail(Vlog.why(it)) } })
+        text("2. Put Fiesta Home back (fixed: no more crashing)", color = accent)
+        text("Downloads the newest Fiesta Home from GitHub and installs it without asking, then makes it the home screen.")
+        row("Install Fiesta Home" to { runJob("Install Fiesta Home") { CarSetup.installFiestaHome(this) } },
+            "Make it the home screen" to { runJob("Set home") { CarSetup.setHome(this) } })
+        text("3. Clean up: switch off what the car doesn't need", color = accent)
+        text("Switches off ${CarSetup.SWITCH_OFF.size} apps that phone home, update themselves or eat memory:\n" +
+            CarSetup.SWITCH_OFF.joinToString("\n") { "• ${it.pkg} - ${it.why}" } +
+            "\n\nNever touched: " + CarSetup.KEEP.joinToString(" · ") + "\n\nAll reversible: Undo below, or Apps → Disabled → Enable.")
+        row("Clean up" to { confirm("Switch off ${CarSetup.SWITCH_OFF.size} apps?", "CarPlay, radio, Bluetooth, the CAN box, camera and settings are not touched. You can undo it.", "Switch off") { runJob("Clean up") { CarSetup.cleanUp(this) } } },
+            "Undo clean-up" to { runJob("Undo clean-up") { CarSetup.undo(this) } })
+        text("4. Send a fresh report so Claude can check it worked", color = accent)
+        row("Send report" to { runJob("Full report") { val s = sink("after-setup") ?: return@runJob; Facts.fullReport(this, s) } })
     }
 
     private fun showSend() {
