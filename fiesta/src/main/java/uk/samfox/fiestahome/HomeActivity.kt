@@ -33,13 +33,14 @@ import java.io.File
  * - Tap CarPlay / Radio to open them. Long-press to choose a different app.
  * - Tap the logo (top left) for the original launcher, which has all the settings. Long-press it to choose
  *   the logo picture.
- * Nothing runs in the background. It only opens other apps.
+ * The home-button fix (HomeWatcher) sends this unit's home buttons here instead of the original launcher.
  */
 class HomeActivity : Activity() {
 
     private lateinit var prefs: SharedPreferences
     private lateinit var logo: ImageView
     private lateinit var logoText: TextView
+    private lateinit var fixHint: TextView
 
     private val defaults = mapOf(
         "carplay" to "com.zjinnova.zlink",
@@ -63,7 +64,7 @@ class HomeActivity : Activity() {
         // Top bar: logo · time · date
         val top = FrameLayout(this)
         val logoBox = FrameLayout(this).apply {
-            setOnClickListener { open("settings") }
+            setOnClickListener { HomeWatcher.allowLauncher = true; open("settings") }
             setOnLongClickListener { chooseLogo(); true }
         }
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true }
@@ -87,12 +88,23 @@ class HomeActivity : Activity() {
         row.addView(panel("Radio", "radio"), LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(10) })
         root.addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(16) })
 
+        // Shown only while the home-button fix is off
+        fixHint = TextView(this).apply {
+            text = "Home button fix is off - tap here, then switch on \"Fiesta Home button fix\" (or use Fiesta Toolkit)"
+            setTextColor(Color.rgb(255, 200, 90)); textSize = 18f; gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, 0)
+            setOnClickListener { runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        }
+        root.addView(fixHint, LinearLayout.LayoutParams(-1, -2))
+
         setContentView(root)
     }
 
     override fun onResume() {
         super.onResume()
         loadLogo()
+        HomeWatcher.allowLauncher = false
+        fixHint.visibility = if (HomeWatcher.isOn(this)) View.GONE else View.VISIBLE
     }
 
     // Home screen: Back does nothing

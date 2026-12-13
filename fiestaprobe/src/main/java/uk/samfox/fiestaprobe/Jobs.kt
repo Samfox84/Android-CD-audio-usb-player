@@ -14,7 +14,7 @@ import java.net.URL
  * Steps (one per line, # for comments):
  *   report | keys | apks [pkg ...] | system | partitions | crash | log | adbwifi | usbdevice | usbhost
  *   disable PKG | enable PKG | stop PKG | uninstall PKG | restore PKG | block PKG | unblock PKG
- *   update | install-system | cd spindown|spinup|eject
+ *   update | install-system | homefix | cd spindown|spinup|eject
  *   sh: COMMAND   (runs as this app; output saved)
  */
 object Jobs {
@@ -81,6 +81,7 @@ object Jobs {
             "restore" -> arg.forEach { Priv.reinstall(it) }
             "block" -> { arg.forEach { FirewallVpn.setBlocked(ctx, it, true) }; if (FirewallVpn.active) FirewallVpn.start(ctx) }
             "unblock" -> { arg.forEach { FirewallVpn.setBlocked(ctx, it, false) }; if (FirewallVpn.active) FirewallVpn.start(ctx) }
+            "homefix" -> CarSetup.enableHomeFix(ctx)
             "update" -> Actions.run(ctx, "update", sink)
             "install-system" -> Actions.run(ctx, "install-system", sink)
             "cd" -> { val w = when (arg.firstOrNull()) { "spinup" -> 1; "eject" -> 2; else -> 0 }; Cd.drives(ctx).forEach { Cd.startStop(ctx, it, w) } }

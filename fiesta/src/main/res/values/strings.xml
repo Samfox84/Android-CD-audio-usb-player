@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Fiesta Home</string>
+    <string name="watcher_description">Home-button fix: sends the home button to Fiesta Home instead of the original launcher.</string>
+    <string name="watcher_label">Fiesta Home button fix</string>
 </resources>

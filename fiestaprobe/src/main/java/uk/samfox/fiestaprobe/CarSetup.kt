@@ -72,6 +72,27 @@ object CarSetup {
         ctx.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /**
+     * Switches on Fiesta Home's home-button fix (an accessibility service). This unit's home buttons open the
+     * original launcher by name, so the fix sends them back to Fiesta Home. Needs WRITE_SECURE_SETTINGS,
+     * which this unit grants the toolkit.
+     */
+    fun enableHomeFix(ctx: Context) {
+        Vlog.step("Switch on Fiesta Home's home-button fix")
+        val svc = "uk.samfox.fiestahome/uk.samfox.fiestahome.HomeWatcher"
+        if (!Updater.installed(ctx, "uk.samfox.fiestahome")) return Vlog.fail("Fiesta Home isn't installed yet")
+        val r = runCatching {
+            val cr = ctx.contentResolver
+            val now = android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            val list = now.split(':').filter { it.isNotBlank() && !it.startsWith("uk.samfox.fiestahome/") } + svc
+            android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, list.joinToString(":"))
+            android.provider.Settings.Secure.putInt(cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+        }
+        if (r.isSuccess) return Vlog.ok("home-button fix is on - press a home button: it should land on Fiesta Home")
+        Vlog.fail("couldn't switch it on (${Vlog.why(r.exceptionOrNull()!!)}) - opening Accessibility: switch on 'Fiesta Home button fix'")
+        ctx.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     fun openFactorySettings(ctx: Context) {
         val pm = ctx.packageManager
         val i = pm.getLaunchIntentForPackage("com.nwd.factory.setting")
