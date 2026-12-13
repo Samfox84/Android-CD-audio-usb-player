@@ -117,7 +117,7 @@ class ToolkitActivity : Activity() {
     private var jobDialogOpen = false
     private val jobPoller = object : Runnable {
         override fun run() {
-            val base = prefs.getString("server", "") ?: ""
+            val base = prefs.getString("server", "192.168.1.199:18770") ?: ""
             if (base.isNotBlank() && Task.running == null && !jobDialogOpen && prefs.getBoolean("jobs", true)) Thread {
                 val job = Jobs.next(this@ToolkitActivity, base)
                 if (job != null) main.post { askJob(base, job) }
