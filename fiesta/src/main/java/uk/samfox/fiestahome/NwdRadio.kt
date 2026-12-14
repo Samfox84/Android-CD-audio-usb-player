@@ -84,6 +84,17 @@ class NwdRadio(private val ctx: Context, private val onStation: (String) -> Unit
     /** Next / previous saved station (the same as the radio widget's ◀ ▶). */
     fun preset(next: Boolean) = call(T_PRESET) { it.writeInt(if (next) 1 else 0) }
 
+    /**
+     * Make the radio the sound source, without opening NWD's radio screen. This is the request NWD's own apps
+     * send to their kernel (KernelUtils.requestChangeSourceDirect, source 4 = radio).
+     */
+    fun takeSound() {
+        HomeWatcher.keepRadioScreenAway()
+        runCatching {
+            ctx.sendBroadcast(Intent("com.nwd.action.ACTION_REQUEST_CHANGE_SOURCE").putExtra("extra_source_id", 4.toByte()))
+        }
+    }
+
     /** Tune straight to an FM frequency, in MHz (e.g. 95.8). */
     fun tuneFm(mhz: Double) = call(T_SET_FREQUENCY) {
         it.writeInt(Math.round(mhz * 100).toInt()); it.writeByte(0); it.writeInt(0)

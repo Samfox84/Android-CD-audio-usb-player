@@ -30,10 +30,9 @@ import java.io.File
  *   │   CarPlay    │ │    Radio     │
  *   │              │ │ BBC R2 · 88.1│
  *   │              │ │   ◀     ▶    │
- *   │              │ │  ★ Stations  │
  *   └──────────────┘ └──────────────┘
  *
- * - Tap CarPlay / Radio to open them. Long-press to choose a different app.
+ * - Tap CarPlay to open it. Tap Radio for Fiesta Home's own radio screen (favourites with logos). Long-press to choose a different app.
  * - Tap the logo (top left) for the original launcher, which has all the settings. Long-press it to choose
  *   the logo picture.
  * The home-button fix (HomeWatcher) sends this unit's home buttons here instead of the original launcher.
@@ -59,7 +58,7 @@ class HomeActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         prefs = getSharedPreferences("home", MODE_PRIVATE)
-        radio = NwdRadio(this) { station.text = it }
+        radio = NwdRadio(this) { onStation(it) }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -159,8 +158,8 @@ class HomeActivity : Activity() {
     }
 
     /**
-     * The Radio panel: tap to open the radio, plus the current station (from the unit's radio service) and
-     * ◀ ▶ to step through the favourite stations. Long-press ◀ ▶ to tune down / up instead.
+     * The Radio panel on the home screen: tap it for Fiesta Home's own radio screen. Shows the station playing,
+     * with ◀ ▶ to step through the favourites (hold to tune down / up).
      */
     private fun radioPanel(): View {
         val box = LinearLayout(this).apply {
@@ -168,7 +167,7 @@ class HomeActivity : Activity() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply { setColor(Color.rgb(28, 32, 40)); cornerRadius = dp(20).toFloat(); setStroke(dp(2), Color.rgb(60, 70, 86)) }
             isClickable = true
-            setOnClickListener { open("radio") }
+            setOnClickListener { showRadio() }
             setOnLongClickListener { choose("radio", "Radio"); true }
         }
         box.addView(TextView(this).apply {
@@ -180,61 +179,114 @@ class HomeActivity : Activity() {
         }
         box.addView(station, LinearLayout.LayoutParams(-1, -2))
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        fun arrow(label: String, next: Boolean) = TextView(this).apply {
-            text = label; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 34f
-            background = GradientDrawable().apply { setColor(Color.rgb(44, 52, 66)); cornerRadius = dp(14).toFloat() }
-            isClickable = true
-            setOnClickListener { Stations.step(Stations.load(this@HomeActivity), radio.currentFm, next)?.let { radio.tuneFm(it.mhz) } }
-            setOnLongClickListener { radio.seek(next); true }
-        }
         buttons.addView(arrow("◀", false), LinearLayout.LayoutParams(dp(110), dp(70)).apply { rightMargin = dp(24) })
         buttons.addView(arrow("▶", true), LinearLayout.LayoutParams(dp(110), dp(70)))
         box.addView(buttons, LinearLayout.LayoutParams(-1, -2))
-        box.addView(TextView(this).apply {
-            text = "★  Stations"; gravity = Gravity.CENTER; setTextColor(Color.rgb(255, 210, 120)); textSize = 26f
-            background = GradientDrawable().apply { setColor(Color.rgb(44, 52, 66)); cornerRadius = dp(14).toFloat() }
-            isClickable = true
-            setOnClickListener { showStations() }
-        }, LinearLayout.LayoutParams(dp(244), dp(64)).apply { topMargin = dp(14); gravity = Gravity.CENTER_HORIZONTAL })
         return box
     }
 
+    /** ◀ / ▶: next favourite (and make the radio the sound). Hold: tune down / up. */
+    private fun arrow(label: String, next: Boolean) = TextView(this).apply {
+        text = label; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 34f
+        background = GradientDrawable().apply { setColor(Color.rgb(44, 52, 66)); cornerRadius = dp(14).toFloat() }
+        isClickable = true
+        setOnClickListener {
+            Stations.step(Stations.load(this@HomeActivity), radio.currentFm, next)?.let { radio.takeSound(); radio.tuneFm(it.mhz) }
+        }
+        setOnLongClickListener { radio.takeSound(); radio.seek(next); true }
+    }
+
+    private var radioDialog: android.app.Dialog? = null
+    private var nowLogo: ImageView? = null
+    private var nowName: TextView? = null
+    private var refreshGrid: (() -> Unit)? = null
+
+    /** Called whenever the radio reports a new station: update the home panel and the radio screen. */
+    private fun onStation(text: String) {
+        station.text = text
+        nowName?.text = text
+        val fav = Stations.load(this).firstOrNull { radio.currentFm != null && Math.abs(it.mhz - radio.currentFm!!) < 0.05 }
+        nowLogo?.setImageBitmap(fav?.let { Logos.cached(this, it.name) })
+        refreshGrid?.invoke()
+    }
+
     /**
-     * Full-screen grid of favourite stations. Tap one: the radio tunes to it and opens.
-     * Long-press one to swap it for the station playing now, or remove it. "+ Add" adds the station playing now.
+     * Fiesta Home's own radio screen. Opening it makes the radio the sound (without NWD's radio screen).
+     *   ← Home         Radio                          NWD radio app
+     *   [logo]  Heart · 106.2 FM
+     *   ⏪  ◀  ▶  ⏩
+     *   [Heart] [Capital] [Hits] [Magic] ...  (tap = listen, hold = swap/remove)   [+ Add]
      */
-    private fun showStations() {
+    private fun showRadio() {
+        radio.takeSound()
         val list = Stations.load(this).toMutableList()
         val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); setPadding(dp(20), dp(12), dp(20), dp(16)) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); setPadding(dp(20), dp(10), dp(20), dp(12)) }
+
         val head = FrameLayout(this)
-        head.addView(TextView(this).apply { text = "★ Stations"; setTextColor(Color.WHITE); textSize = 30f; typeface = Typeface.DEFAULT_BOLD },
-            FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
         head.addView(TextView(this).apply {
-            text = "✕ Close"; setTextColor(Color.LTGRAY); textSize = 24f; setPadding(dp(16), dp(8), dp(8), dp(8))
+            text = "← Home"; setTextColor(Color.WHITE); textSize = 26f; setPadding(dp(4), dp(8), dp(24), dp(8))
             setOnClickListener { dialog.dismiss() }
+        }, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+        head.addView(TextView(this).apply { text = "Radio"; setTextColor(Color.WHITE); textSize = 30f; typeface = Typeface.DEFAULT_BOLD },
+            FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        head.addView(TextView(this).apply {
+            text = "Radio settings"; setTextColor(Color.GRAY); textSize = 18f; setPadding(dp(16), dp(8), dp(4), dp(8))
+            setOnClickListener { HomeWatcher.allowRadioScreen(); dialog.dismiss(); open("radio") }
         }, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
-        root.addView(head, LinearLayout.LayoutParams(-1, dp(60)))
-        val grid = android.widget.GridLayout(this).apply { columnCount = 4 }
+        root.addView(head, LinearLayout.LayoutParams(-1, dp(56)))
+
+        // Now playing + controls
+        val now = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        nowLogo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        now.addView(nowLogo, LinearLayout.LayoutParams(dp(110), dp(80)).apply { rightMargin = dp(16) })
+        nowName = TextView(this).apply {
+            text = station.text; setTextColor(Color.rgb(150, 200, 255)); textSize = 30f; typeface = Typeface.DEFAULT_BOLD
+            setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        now.addView(nowName, LinearLayout.LayoutParams(0, -2, 1f))
+        fun seekBtn(label: String, up: Boolean) = TextView(this).apply {
+            text = label; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 26f
+            background = GradientDrawable().apply { setColor(Color.rgb(44, 52, 66)); cornerRadius = dp(14).toFloat() }
+            setOnClickListener { radio.takeSound(); radio.seek(up) }
+        }
+        now.addView(seekBtn("⏪", false), LinearLayout.LayoutParams(dp(84), dp(64)).apply { rightMargin = dp(8) })
+        now.addView(arrow("◀", false), LinearLayout.LayoutParams(dp(84), dp(64)).apply { rightMargin = dp(8) })
+        now.addView(arrow("▶", true), LinearLayout.LayoutParams(dp(84), dp(64)).apply { rightMargin = dp(8) })
+        now.addView(seekBtn("⏩", true), LinearLayout.LayoutParams(dp(84), dp(64)))
+        root.addView(now, LinearLayout.LayoutParams(-1, dp(96)).apply { topMargin = dp(4) })
+
+        // Favourites grid
+        val grid = android.widget.GridLayout(this).apply { columnCount = 5 }
         root.addView(android.widget.ScrollView(this).apply { addView(grid) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
 
         fun rebuild() {
             grid.removeAllViews()
-            val w = (resources.displayMetrics.widthPixels - dp(40)) / 4 - dp(12)
-            fun tile(top: String, bottom: String, onTap: () -> Unit, onHold: (() -> Unit)?) = TextView(this).apply {
-                text = "$top\n$bottom"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 24f
-                background = GradientDrawable().apply { setColor(Color.rgb(28, 32, 40)); cornerRadius = dp(16).toFloat(); setStroke(dp(2), Color.rgb(60, 70, 86)) }
-                isClickable = true
-                setOnClickListener { onTap() }
-                if (onHold != null) setOnLongClickListener { onHold(); true }
-                layoutParams = android.widget.GridLayout.LayoutParams().apply { width = w; height = dp(118); setMargins(dp(6), dp(6), dp(6), dp(6)) }
+            val w = (resources.displayMetrics.widthPixels - dp(40)) / 5 - dp(12)
+            fun tile(st: Stations.Station?, onTap: () -> Unit, onHold: (() -> Unit)?): View {
+                val playing = st != null && radio.currentFm != null && Math.abs(st.mhz - radio.currentFm!!) < 0.05
+                val t = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(28, 32, 40)); cornerRadius = dp(16).toFloat()
+                        setStroke(dp(if (playing) 4 else 2), if (playing) Color.rgb(120, 190, 255) else Color.rgb(60, 70, 86))
+                    }
+                    isClickable = true
+                    setOnClickListener { onTap() }
+                    if (onHold != null) setOnLongClickListener { onHold(); true }
+                    layoutParams = android.widget.GridLayout.LayoutParams().apply { width = w; height = dp(130); setMargins(dp(6), dp(6), dp(6), dp(6)) }
+                }
+                val logo = st?.let { Logos.cached(this, it.name) }
+                if (logo != null) t.addView(ImageView(this).apply { setImageBitmap(logo); scaleType = ImageView.ScaleType.FIT_CENTER },
+                    LinearLayout.LayoutParams(-1, dp(62)).apply { setMargins(dp(10), 0, dp(10), dp(4)) })
+                t.addView(TextView(this).apply {
+                    text = if (st == null) "+ Add\nplaying now" else if (logo != null) st.label else "${st.name}\n${st.label}"
+                    gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = if (logo != null) 18f else 22f
+                })
+                return t
             }
             list.forEachIndexed { i, st ->
-                grid.addView(tile(st.name, st.label, onTap = {
-                    radio.tuneFm(st.mhz)
-                    dialog.dismiss()
-                    window.decorView.postDelayed({ open("radio") }, 400)
-                }, onHold = {
+                grid.addView(tile(st, onTap = { radio.takeSound(); radio.tuneFm(st.mhz) }, onHold = {
                     AlertDialog.Builder(this).setTitle("${st.name} ${st.label}")
                         .setItems(arrayOf("Swap for the station playing now", "Remove")) { _, which ->
                             if (which == 0) {
@@ -246,15 +298,20 @@ class HomeActivity : Activity() {
                         }.setNegativeButton("Cancel", null).show()
                 }))
             }
-            grid.addView(tile("+ Add", "playing now", onTap = {
+            grid.addView(tile(null, onTap = {
                 val f = radio.currentFm
                 if (f == null) Toast.makeText(this, "Turn the radio on first", Toast.LENGTH_LONG).show()
                 else { list.add(Stations.Station(radio.currentName ?: String.format(java.util.Locale.UK, "%.1f FM", f), f)); Stations.save(this, list); rebuild() }
             }, onHold = null))
         }
         rebuild()
+        refreshGrid = { rebuild() }
+        Logos.fetchMissing(this, list.map { it.name }) { runOnUiThread { if (radioDialog?.isShowing == true) { rebuild(); onStation(station.text.toString()) } } }
+
+        dialog.setOnDismissListener { radioDialog = null; nowLogo = null; nowName = null; refreshGrid = null }
         dialog.setContentView(root)
         dialog.show()
+        radioDialog = dialog
     }
 
     /** Opens the app chosen for [slot]. The original launcher is opened through its home screen. */

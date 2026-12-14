@@ -5,6 +5,9 @@
          one screen, three buttons (CarPlay, Radio, original launcher via the logo).
          No USB, no overlays, nothing killed. The only extra is HomeWatcher (the home-button fix),
          which reacts only when the screen changes app. -->
+    <!-- Only used to fetch station logos once (radio-browser.info) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:name=".FiestaApp"
         android:allowBackup="false"

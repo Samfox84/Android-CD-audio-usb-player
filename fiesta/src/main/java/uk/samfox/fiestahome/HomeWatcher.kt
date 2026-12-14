@@ -48,6 +48,15 @@ class HomeWatcher : AccessibilityService() {
 
         @Volatile private var instance: HomeWatcher? = null
 
+        /**
+         * When Fiesta Home switches the sound to the radio, NWD may pop its own radio screen up too. For a few
+         * seconds after that, the NWD radio screen is sent away again (Fiesta Home has its own radio screen).
+         */
+        @Volatile private var radioAwayUntil = 0L
+        fun keepRadioScreenAway() { radioAwayUntil = System.currentTimeMillis() + 4000 }
+        fun allowRadioScreen() { radioAwayUntil = 0 }
+        private const val NWD_RADIO = "com.nwd.radio"
+
         /** Called by Fiesta Home once it's on screen: take the black cover away. */
         fun shown() { instance?.let { w -> w.main.post { w.hideCover() } } }
 
@@ -171,6 +180,7 @@ class HomeWatcher : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         if (pkg in IGNORE) return
         lastPkg = pkg
+        if (pkg == NWD_RADIO && System.currentTimeMillis() < radioAwayUntil) { goHome(); return }
         if (pkg != LAUNCHER) {
             // You've moved on to another app: the Settings exception is used up.
             if (pkg != packageName) inLauncher = false else backHome()
