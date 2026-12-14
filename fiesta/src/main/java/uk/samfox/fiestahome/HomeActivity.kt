@@ -28,6 +28,8 @@ import java.io.File
  *   [logo]            12:34            Sun 13 Dec
  *   ┌──────────────┐ ┌──────────────┐
  *   │   CarPlay    │ │    Radio     │
+ *   │              │ │ BBC R2 · 88.1│
+ *   │              │ │   ◀     ▶    │
  *   └──────────────┘ └──────────────┘
  *
  * - Tap CarPlay / Radio to open them. Long-press to choose a different app.
@@ -41,6 +43,8 @@ class HomeActivity : Activity() {
     private lateinit var logo: ImageView
     private lateinit var logoText: TextView
     private lateinit var fixHint: TextView
+    private lateinit var station: TextView
+    private lateinit var radio: NwdRadio
 
     private val defaults = mapOf(
         "carplay" to "com.zjinnova.zlink",
@@ -54,6 +58,7 @@ class HomeActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         prefs = getSharedPreferences("home", MODE_PRIVATE)
+        radio = NwdRadio(this) { station.text = it }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -85,7 +90,7 @@ class HomeActivity : Activity() {
         // Two big buttons
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(panel("CarPlay", "carplay"), LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(10) })
-        row.addView(panel("Radio", "radio"), LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(10) })
+        row.addView(radioPanel(), LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(10) })
         root.addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(16) })
 
         // Shown only while the home-button fix is off
@@ -106,6 +111,12 @@ class HomeActivity : Activity() {
         HomeWatcher.allowLauncher = false
         HomeWatcher.claimHome(this)
         fixHint.visibility = if (HomeWatcher.isOn(this)) View.GONE else View.VISIBLE
+        radio.start()
+    }
+
+    override fun onPause() {
+        radio.stop()
+        super.onPause()
     }
 
     // Home screen: Back does nothing
@@ -122,6 +133,41 @@ class HomeActivity : Activity() {
         isClickable = true
         setOnClickListener { open(slot) }
         setOnLongClickListener { choose(slot, title); true }
+    }
+
+    /**
+     * The Radio panel: tap to open the radio, plus the current station (from the unit's radio service) and
+     * ◀ ▶ for the previous / next saved station. Long-press ◀ ▶ to tune down / up instead.
+     */
+    private fun radioPanel(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(Color.rgb(28, 32, 40)); cornerRadius = dp(20).toFloat(); setStroke(dp(2), Color.rgb(60, 70, 86)) }
+            isClickable = true
+            setOnClickListener { open("radio") }
+            setOnLongClickListener { choose("radio", "Radio"); true }
+        }
+        box.addView(TextView(this).apply {
+            text = "Radio"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 46f; typeface = Typeface.DEFAULT_BOLD
+        })
+        station = TextView(this).apply {
+            text = ""; gravity = Gravity.CENTER; setTextColor(Color.rgb(150, 200, 255)); textSize = 22f
+            setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(12), dp(4), dp(12), dp(8))
+        }
+        box.addView(station, LinearLayout.LayoutParams(-1, -2))
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun arrow(label: String, next: Boolean) = TextView(this).apply {
+            text = label; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 34f
+            background = GradientDrawable().apply { setColor(Color.rgb(44, 52, 66)); cornerRadius = dp(14).toFloat() }
+            isClickable = true
+            setOnClickListener { radio.preset(next) }
+            setOnLongClickListener { radio.seek(next); true }
+        }
+        buttons.addView(arrow("◀", false), LinearLayout.LayoutParams(dp(110), dp(70)).apply { rightMargin = dp(24) })
+        buttons.addView(arrow("▶", true), LinearLayout.LayoutParams(dp(110), dp(70)))
+        box.addView(buttons, LinearLayout.LayoutParams(-1, -2))
+        return box
     }
 
     /** Opens the app chosen for [slot]. The original launcher is opened through its home screen. */
