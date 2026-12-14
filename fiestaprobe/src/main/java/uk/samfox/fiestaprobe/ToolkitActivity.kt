@@ -91,7 +91,14 @@ class ToolkitActivity : Activity() {
         stopBtn = button("Stop") { Task.cancelled = true; Vlog.warn("stopping after the current file…") }
         status.addView(bar, LinearLayout.LayoutParams(dp(180), -2))
         status.addView(barText, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
-        status.addView(button("Send log") { runJob("Send log") { val s = sink("log") ?: return@runJob; s.putText("toolkit-log.txt", Vlog.all()) } })
+        // Send log: the toolkit's own log plus the system log and kernel USB lines, so whatever just went wrong
+        // (CD player, Fiesta Home, camera, start-up) is captured in one tap.
+        status.addView(button("Send log") { runJob("Send log") {
+            val s = sink("log") ?: return@runJob
+            s.putText("toolkit-log.txt", Vlog.all())
+            runCatching { s.putText("logcat-main.txt", Priv.run(listOf("logcat", "-d", "-v", "time", "-t", "8000"), 60).out) }
+            runCatching { s.putText("kernel-usb.txt", Priv.sh("dmesg 2>&1 | tail -400").out) }
+        } })
         status.addView(stopBtn)
         root.addView(status)
 
