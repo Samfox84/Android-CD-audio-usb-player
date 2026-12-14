@@ -83,6 +83,7 @@ object Jobs {
             "unblock" -> { arg.forEach { FirewallVpn.setBlocked(ctx, it, false) }; if (FirewallVpn.active) FirewallVpn.start(ctx) }
             "homefix" -> CarSetup.enableHomeFix(ctx)
             "sethome" -> CarSetup.setHome(ctx)
+            "installcd" -> CarSetup.installCdPlayer(ctx)
             "restorehome" -> CarSetup.restoreHome(ctx)
             "bootapp" -> CarSetup.bootToFiestaHome(ctx, arg.firstOrNull() != "off")
             "update" -> Actions.run(ctx, "update", sink)

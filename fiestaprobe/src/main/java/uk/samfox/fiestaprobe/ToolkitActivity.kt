@@ -228,6 +228,7 @@ class ToolkitActivity : Activity() {
             "Make it the home screen" to { runJob("Set home") { CarSetup.setHome(this); CarSetup.enableHomeFix(this) } })
         text("This unit's home buttons open the original launcher by name. 'Make it the home screen' also switches on " +
             "Fiesta Home's home-button fix, which sends them back to Fiesta Home.")
+        row("Install CD player" to { runJob("Install CD player") { CarSetup.installCdPlayer(this) } })
         row("Switch on home-button fix" to { runJob("Home-button fix") { CarSetup.enableHomeFix(this) } },
             "Original launcher back" to { runJob("Restore home") { CarSetup.restoreHome(this) } })
         text("Start-up: make the unit open Fiesta Home first when it starts or wakes, instead of the old launcher. " +

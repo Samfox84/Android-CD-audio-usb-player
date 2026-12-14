@@ -57,6 +57,9 @@ class HomeWatcher : AccessibilityService() {
         fun allowRadioScreen() { radioAwayUntil = 0 }
         private const val NWD_RADIO = "com.nwd.radio"
 
+        /** Start-up: run the "is the old launcher showing?" checks (no-op if the fix isn't switched on). */
+        fun startup() { instance?.let { w -> w.main.post { w.startupCheck() } } }
+
         /** Called by Fiesta Home once it's on screen: take the black cover away. */
         fun shown() { instance?.let { w -> w.main.post { w.hideCover() } } }
 
@@ -161,11 +164,16 @@ class HomeWatcher : AccessibilityService() {
         // Cover the screen straight away if the old launcher is what's (probably) coming back
         val p0 = lastPkg
         if ((p0 == null || p0 == LAUNCHER) && !launcherAllowed) showCover()
-        main.postDelayed({
+        // NWD can bring the old launcher back a few seconds later (it waits for the radio etc.), so check
+        // again at 1, 3, 6 and 10 seconds.
+        for (ms in longArrayOf(1000, 3000, 6000, 10000)) main.postDelayed({
             val p = lastPkg
-            if ((p == null || p == LAUNCHER) && !launcherAllowed) goHome() else hideCover()
-        }, 1000)
+            if ((p == null || p == LAUNCHER) && !launcherAllowed) goHome() else if (ms == 1000L) hideCover()
+        }, ms)
     }
+
+    /** Also used by the start-up receiver. */
+    fun startupCheck() = goHomeSoon()
 
     private fun goHome() {
         showCover()

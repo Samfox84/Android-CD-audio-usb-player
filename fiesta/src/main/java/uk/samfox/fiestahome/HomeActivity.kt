@@ -48,6 +48,7 @@ class HomeActivity : Activity() {
 
     private val defaults = mapOf(
         "carplay" to "com.zjinnova.zlink",
+        "cd" to "uk.samfox.mgcd",
         "radio" to "com.nwd.radio",
         "settings" to "com.android.launcher",
     )
@@ -90,6 +91,7 @@ class HomeActivity : Activity() {
         // Two big buttons
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(panel("CarPlay", "carplay"), LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(10) })
+        row.addView(panel("CD", "cd"), LinearLayout.LayoutParams(0, -1, 0.7f).apply { leftMargin = dp(10); rightMargin = dp(10) })
         row.addView(radioPanel(), LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(10) })
         root.addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(16) })
 

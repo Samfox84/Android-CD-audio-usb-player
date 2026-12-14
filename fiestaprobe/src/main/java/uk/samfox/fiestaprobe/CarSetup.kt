@@ -62,6 +62,13 @@ object CarSetup {
         Updater.downloadAndInstall(ctx, url, "Fiesta Home ($tag)")
     }
 
+    /** The CD player (Sam's MG CD app - a standalone USB CD player that works on this unit too). */
+    fun installCdPlayer(ctx: Context) {
+        Vlog.step("Install the CD player")
+        val (tag, url) = Updater.latestAsset("mg-cd-v") ?: return Vlog.fail("couldn't find the CD player on GitHub (is the unit online?)")
+        Updater.downloadAndInstall(ctx, url, "CD player ($tag)")
+    }
+
     /**
      * Makes Fiesta Home the home screen. This NWD firmware chooses the home screen from the property
      * persist.nwd.launcher.default (checked before Android's own default), so we set that the way NWD's
