@@ -133,6 +133,7 @@ class HomeActivity : Activity() {
         HomeWatcher.backHome()
         HomeWatcher.claimHome(this)
         Wifi.on(this)
+        Logos.fetchMissing(this, Stations.load(this).map { it.name }) { runOnUiThread { onStation(station.text.toString()) } }
         fixHint.visibility = if (HomeWatcher.isOn(this)) View.GONE else View.VISIBLE
         radio.start()
         // Give the screen a moment to draw, then lift the black cover (if the home-button fix put one up)
@@ -176,6 +177,8 @@ class HomeActivity : Activity() {
         box.addView(TextView(this).apply {
             text = "Radio"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 46f; typeface = Typeface.DEFAULT_BOLD
         })
+        homeLogo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; visibility = View.GONE }
+        box.addView(homeLogo, LinearLayout.LayoutParams(-1, dp(70)).apply { setMargins(dp(20), dp(4), dp(20), 0) })
         station = TextView(this).apply {
             text = ""; gravity = Gravity.CENTER; setTextColor(Color.rgb(150, 200, 255)); textSize = 22f
             setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(12), dp(4), dp(12), dp(8))
@@ -200,6 +203,7 @@ class HomeActivity : Activity() {
     }
 
     private var radioDialog: android.app.Dialog? = null
+    private var homeLogo: ImageView? = null
     private var nowLogo: ImageView? = null
     private var nowName: TextView? = null
     private var refreshGrid: (() -> Unit)? = null
@@ -209,7 +213,9 @@ class HomeActivity : Activity() {
         station.text = text
         nowName?.text = text
         val fav = Stations.load(this).firstOrNull { radio.currentFm != null && Math.abs(it.mhz - radio.currentFm!!) < 0.05 }
-        nowLogo?.setImageBitmap(fav?.let { Logos.cached(this, it.name) })
+        val bmp = fav?.let { Logos.cached(this, it.name) }
+        nowLogo?.setImageBitmap(bmp)
+        homeLogo?.let { it.setImageBitmap(bmp); it.visibility = if (bmp != null) View.VISIBLE else View.GONE }
         refreshGrid?.invoke()
     }
 
