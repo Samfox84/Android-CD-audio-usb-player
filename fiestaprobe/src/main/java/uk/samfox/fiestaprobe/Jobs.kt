@@ -84,6 +84,7 @@ object Jobs {
             "homefix" -> CarSetup.enableHomeFix(ctx)
             "sethome" -> CarSetup.setHome(ctx)
             "restorehome" -> CarSetup.restoreHome(ctx)
+            "bootapp" -> CarSetup.bootToFiestaHome(ctx, arg.firstOrNull() != "off")
             "update" -> Actions.run(ctx, "update", sink)
             "install-system" -> Actions.run(ctx, "install-system", sink)
             "cd" -> { val w = when (arg.firstOrNull()) { "spinup" -> 1; "eject" -> 2; else -> 0 }; Cd.drives(ctx).forEach { Cd.startStop(ctx, it, w) } }

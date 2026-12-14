@@ -80,6 +80,38 @@ object CarSetup {
         else Vlog.fail("the unit didn't take it (still '$after')")
     }
 
+    /**
+     * Start-up app. NWD's kernel (SourceMgr) decides what to open at start-up / wake-up. In "power on start"
+     * mode (Settings.System new_resume_source_mode = 3) it opens the app named in key_acc_on_app
+     * ("package,class") instead of resuming the last screen - so Fiesta Home comes up first, not the old launcher.
+     * Takes effect from the next start-up. Undo puts NWD's normal "resume what was on before" back.
+     */
+    fun bootToFiestaHome(ctx: Context, on: Boolean) {
+        Vlog.step(if (on) "Start up on Fiesta Home" else "Start up as NWD normally does")
+        val cr = ctx.contentResolver
+        val r = runCatching {
+            if (on) {
+                android.provider.Settings.System.putString(cr, "key_acc_on_app", "uk.samfox.fiestahome,uk.samfox.fiestahome.HomeActivity")
+                android.provider.Settings.System.putInt(cr, "new_resume_source_mode", 3)
+            } else {
+                android.provider.Settings.System.putInt(cr, "new_resume_source_mode", -1)
+            }
+        }
+        if (r.isFailure) {
+            Vlog.info("direct write refused (${Vlog.why(r.exceptionOrNull()!!)}), trying the settings command")
+            if (on) {
+                Priv.tryCmd("start-up app", "settings put system key_acc_on_app uk.samfox.fiestahome,uk.samfox.fiestahome.HomeActivity")
+                Priv.tryCmd("start-up mode", "settings put system new_resume_source_mode 3")
+            } else Priv.tryCmd("start-up mode", "settings put system new_resume_source_mode -1")
+        }
+        val mode = runCatching { android.provider.Settings.System.getString(cr, "new_resume_source_mode") }.getOrNull()
+        val app = runCatching { android.provider.Settings.System.getString(cr, "key_acc_on_app") }.getOrNull()
+        Vlog.info("now: new_resume_source_mode=$mode key_acc_on_app=$app")
+        if (on && mode == "3") Vlog.ok("done - from the next start-up the unit opens Fiesta Home first")
+        else if (!on && mode == "-1") Vlog.ok("done - back to NWD's normal start-up")
+        else Vlog.fail("the unit didn't take it")
+    }
+
     /** Puts the original NWD launcher back as the home screen. */
     fun restoreHome(ctx: Context) {
         Vlog.step("Put the original launcher back as home")

@@ -230,6 +230,10 @@ class ToolkitActivity : Activity() {
             "Fiesta Home's home-button fix, which sends them back to Fiesta Home.")
         row("Switch on home-button fix" to { runJob("Home-button fix") { CarSetup.enableHomeFix(this) } },
             "Original launcher back" to { runJob("Restore home") { CarSetup.restoreHome(this) } })
+        text("Start-up: make the unit open Fiesta Home first when it starts or wakes, instead of the old launcher. " +
+            "(The radio may then not come back on by itself at start-up - tap Radio. Undo any time.)")
+        row("Start up on Fiesta Home" to { runJob("Start-up app") { CarSetup.bootToFiestaHome(this, true) } },
+            "Undo" to { runJob("Start-up app") { CarSetup.bootToFiestaHome(this, false) } })
         text("3. Clean up: switch off what the car doesn't need", color = accent)
         text("Switches off ${CarSetup.SWITCH_OFF.size} apps that phone home, update themselves or eat memory:\n" +
             CarSetup.SWITCH_OFF.joinToString("\n") { "• ${it.pkg} - ${it.why}" } +
