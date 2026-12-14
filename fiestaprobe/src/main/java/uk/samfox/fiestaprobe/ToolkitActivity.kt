@@ -61,6 +61,10 @@ class ToolkitActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("toolkit", MODE_PRIVATE)
+        LogShipper.start(this)
+        if (prefs.getBoolean("bootAppAuto", true) &&
+            runCatching { android.provider.Settings.System.getString(contentResolver, "new_resume_source_mode") }.getOrNull() != "3")
+            Thread { runCatching { CarSetup.bootToFiestaHome(this, true) } }.start()
         if (prefs.getString("server", null) in setOf("192.168.1.199:8765", "192.168.1.199:8770")) prefs.edit().putString("server", "192.168.1.199:18770").apply()
         Vlog.file = File(filesDir, "toolkit-log.txt")
 
@@ -241,8 +245,8 @@ class ToolkitActivity : Activity() {
             "Original launcher back" to { runJob("Restore home") { CarSetup.restoreHome(this) } })
         text("Start-up: make the unit open Fiesta Home first when it starts or wakes, instead of the old launcher. " +
             "(The radio may then not come back on by itself at start-up - tap Radio. Undo any time.)")
-        row("Start up on Fiesta Home" to { runJob("Start-up app") { CarSetup.bootToFiestaHome(this, true) } },
-            "Undo" to { runJob("Start-up app") { CarSetup.bootToFiestaHome(this, false) } })
+        row("Start up on Fiesta Home" to { prefs.edit().putBoolean("bootAppAuto", true).apply(); runJob("Start-up app") { CarSetup.bootToFiestaHome(this, true) } },
+            "Undo" to { prefs.edit().putBoolean("bootAppAuto", false).apply(); runJob("Start-up app") { CarSetup.bootToFiestaHome(this, false) } })
         text("3. Clean up: switch off what the car doesn't need", color = accent)
         text("Switches off ${CarSetup.SWITCH_OFF.size} apps that phone home, update themselves or eat memory:\n" +
             CarSetup.SWITCH_OFF.joinToString("\n") { "• ${it.pkg} - ${it.why}" } +

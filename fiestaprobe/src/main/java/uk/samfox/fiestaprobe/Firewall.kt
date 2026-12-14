@@ -92,6 +92,14 @@ class FirewallVpn : VpnService() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         runCatching { Power.recordBoot(ctx) }
+        // Always-on log recorder: everything from start-up, sent to the server whenever it's reachable
+        LogShipper.start(ctx)
+        // Start-up app: make NWD open Fiesta Home first (stops the old launcher fighting it at start-up).
+        // Applied automatically unless "Undo" was pressed on the Fiesta set-up tab.
+        if (ctx.getSharedPreferences("toolkit", Context.MODE_PRIVATE).getBoolean("bootAppAuto", true)) {
+            val mode = runCatching { android.provider.Settings.System.getString(ctx.contentResolver, "new_resume_source_mode") }.getOrNull()
+            if (mode != "3") Thread { runCatching { CarSetup.bootToFiestaHome(ctx, true) } }.start()
+        }
         if (FirewallVpn.wanted(ctx) && VpnService.prepare(ctx) == null) runCatching { FirewallVpn.start(ctx) }
     }
 }
