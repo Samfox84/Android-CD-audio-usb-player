@@ -409,8 +409,14 @@ class ToolkitActivity : Activity() {
         }
         text("Reverse camera: Fiesta Home can show the camera itself when you reverse (hold its screen to change the picture size). " +
             "This switches NWD's reverse app off; 'NWD reverse camera back' undoes it.")
-        row("Use Fiesta Home's reverse camera" to { runJob("Reverse camera") { Priv.setEnabled(this, "com.nwd.backcar", false) } },
+        text("Only one app may use the camera. If two open it at once, the camera locks up ('Too many users' in the log) " +
+            "until the unit restarts - so switching over also stops NWD's reverse app, then restart the unit.")
+        row("Use Fiesta Home's reverse camera" to { runJob("Reverse camera") {
+                Priv.setEnabled(this, "com.nwd.backcar", false); Priv.forceStop(this, "com.nwd.backcar")
+                Vlog.info("now restart the unit (button below) so the camera is free for Fiesta Home")
+            } },
             "NWD reverse camera back" to { runJob("Reverse camera") { Priv.setEnabled(this, "com.nwd.backcar", true) } })
+        row("Restart the head unit" to { runJob("Restart") { CarSetup.restartUnit(this) } })
         row("NWD reverse screen" to { CameraTest.openNwd(this) }, "Refresh" to { showCamera() })
         text("Camera chip status:")
         text(CameraTest.chipStatus(), mono = true)

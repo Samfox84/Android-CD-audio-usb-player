@@ -119,6 +119,17 @@ object CarSetup {
         else Vlog.fail("the unit didn't take it")
     }
 
+    /** Restarts the head unit (frees a locked-up camera, finishes switching apps off). */
+    fun restartUnit(ctx: Context) {
+        Vlog.step("Restart the head unit")
+        val r = runCatching { (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).reboot(null) }
+        if (r.isSuccess) return
+        Vlog.info("direct restart refused (${Vlog.why(r.exceptionOrNull()!!)}), trying the command")
+        if (Priv.tryCmd("restart", "svc power reboot")) return
+        if (Priv.tryCmd("restart", "reboot")) return
+        Vlog.fail("the unit won't let the toolkit restart it - hold the unit's power button, or disconnect the battery for 10 s")
+    }
+
     /** Puts the original NWD launcher back as the home screen. */
     fun restoreHome(ctx: Context) {
         Vlog.step("Put the original launcher back as home")

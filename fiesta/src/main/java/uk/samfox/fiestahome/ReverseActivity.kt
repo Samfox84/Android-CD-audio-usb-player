@@ -81,6 +81,9 @@ class ReverseActivity : Activity() {
 
     private fun prefs() = Store.prefs(this, PREFS)
 
+    /** Tries to open the camera, retrying for a few seconds if NWD's reverse app still has it. */
+    private var tries = 0
+
     private fun startCamera() {
         val st = surface ?: return
         stopCamera()
@@ -97,7 +100,10 @@ class ReverseActivity : Activity() {
             c.startPreview()
             cam = c
         }
-        if (r.isFailure) flash("Camera couldn't open: ${r.exceptionOrNull()?.message ?: "error"}")
+        if (r.isFailure) {
+            if (++tries <= 6) { flash("Camera busy - trying again…"); main.postDelayed({ startCamera() }, 800); return }
+            flash("Camera couldn't open: ${r.exceptionOrNull()?.message ?: "error"}. If NWD's reverse app is still on, restart the unit (Toolkit → Camera test).")
+        } else tries = 0
     }
 
     private fun stopCamera() {
