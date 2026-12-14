@@ -27,8 +27,20 @@ class HomeWatcher : AccessibilityService() {
     companion object {
         const val LAUNCHER = "com.android.launcher"
 
-        /** Set by Fiesta Home's Settings button: let the original launcher stay this time. */
-        @Volatile var allowLauncher = false
+        /**
+         * Fiesta Home's Settings button (and the launcher's own all-apps requests, which we pass back to it)
+         * open the original launcher on purpose. For the next few seconds it's allowed to appear; once it has,
+         * it stays allowed until you go to another app.
+         */
+        @Volatile private var allowUntil = 0L
+        @Volatile private var inLauncher = false
+
+        fun allowLauncher() { allowUntil = System.currentTimeMillis() + 4000; inLauncher = false }
+
+        /** Fiesta Home is back on screen normally: the old launcher is no longer allowed. */
+        fun backHome() { if (System.currentTimeMillis() > allowUntil) inLauncher = false }
+
+        private val launcherAllowed get() = inLauncher || System.currentTimeMillis() < allowUntil
 
         /** Packages that pop up over other apps and shouldn't count as "you left". */
         private val IGNORE = setOf("android", "com.android.systemui", "com.google.android.inputmethod.latin")
@@ -95,7 +107,7 @@ class HomeWatcher : AccessibilityService() {
     private fun goHomeSoon() {
         main.postDelayed({
             val p = lastPkg
-            if ((p == null || p == LAUNCHER) && !allowLauncher) goHome()
+            if ((p == null || p == LAUNCHER) && !launcherAllowed) goHome()
         }, 1000)
     }
 
@@ -112,11 +124,11 @@ class HomeWatcher : AccessibilityService() {
         if (pkg in IGNORE) return
         lastPkg = pkg
         if (pkg != LAUNCHER) {
-            // You've moved on to another app (or Fiesta Home): the Settings exception is used up.
-            allowLauncher = false
+            // You've moved on to another app: the Settings exception is used up.
+            if (pkg != packageName) inLauncher = false else backHome()
             return
         }
-        if (allowLauncher) return
+        if (launcherAllowed) { inLauncher = true; return }
         goHome()
     }
 

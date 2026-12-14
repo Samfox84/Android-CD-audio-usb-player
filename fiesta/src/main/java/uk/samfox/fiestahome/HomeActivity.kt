@@ -70,7 +70,7 @@ class HomeActivity : Activity() {
         // Top bar: logo · time · date
         val top = FrameLayout(this)
         val logoBox = FrameLayout(this).apply {
-            setOnClickListener { HomeWatcher.allowLauncher = true; open("settings") }
+            setOnClickListener { HomeWatcher.allowLauncher(); open("settings") }
             setOnLongClickListener { chooseLogo(); true }
         }
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true }
@@ -104,12 +104,32 @@ class HomeActivity : Activity() {
         root.addView(fixHint, LinearLayout.LayoutParams(-1, -2))
 
         setContentView(root)
+        forwardLauncherRequest(intent)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        forwardLauncherRequest(intent)
+    }
+
+    /**
+     * The original launcher opens its own all-apps screen and desktop pages with a plain "go home" request
+     * plus an extra (show_app_in_launcher_start / show_desktop_page). Now that Home means Fiesta Home, those
+     * land here - so pass them straight back to the original launcher.
+     */
+    private fun forwardLauncherRequest(i: Intent?) {
+        val extras = i?.extras ?: return
+        if (!extras.containsKey("show_app_in_launcher_start") && !extras.containsKey("show_desktop_page")) return
+        val fwd = homeIntentFor(defaults.getValue("settings")) ?: return
+        HomeWatcher.allowLauncher()
+        runCatching { startActivity(fwd.putExtras(extras).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        i.replaceExtras(null as android.os.Bundle?)
     }
 
     override fun onResume() {
         super.onResume()
         loadLogo()
-        HomeWatcher.allowLauncher = false
+        HomeWatcher.backHome()
         HomeWatcher.claimHome(this)
         fixHint.visibility = if (HomeWatcher.isOn(this)) View.GONE else View.VISIBLE
         radio.start()
@@ -238,7 +258,9 @@ class HomeActivity : Activity() {
     /** Opens the app chosen for [slot]. The original launcher is opened through its home screen. */
     private fun open(slot: String) {
         val pkg = prefs.getString("pkg_$slot", null) ?: defaults[slot] ?: return
-        val intent = if (slot == "settings") homeIntentFor(pkg) else packageManager.getLaunchIntentForPackage(pkg)
+        val intent = if (slot == "settings")
+            homeIntentFor(pkg)?.apply { if (pkg == defaults["settings"]) putExtra("show_app_in_launcher_start", true) }
+        else packageManager.getLaunchIntentForPackage(pkg)
         if (intent == null) {
             Toast.makeText(this, "Can't find $pkg - long-press to choose the app", Toast.LENGTH_LONG).show()
             return
