@@ -20,7 +20,9 @@ class StartupReceiver : BroadcastReceiver() {
             app.startActivity(Intent(app, HomeActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
-        h.postDelayed({ open(); HomeWatcher.startup() }, 1500)
-        h.postDelayed({ HomeWatcher.startup(); runCatching { pending.finish() } }, 5000)
+        h.postDelayed({ Wifi.on(app); open(); HomeWatcher.startup() }, 1500)
+        h.postDelayed({ Wifi.on(app); HomeWatcher.startup(); runCatching { pending.finish() } }, 5000)
+        // NWD sometimes switches WiFi off a little after start-up, so check once more later
+        h.postDelayed({ Wifi.on(app) }, 15000)
     }
 }

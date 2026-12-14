@@ -75,6 +75,7 @@ class ToolkitActivity : Activity() {
         tab("Firewall") { showFirewall() }
         tab("Connections") { showConnections() }
         tab("Copy") { showCopy() }
+        tab("Camera test") { showCamera() }
         tab("USB & CD") { showUsb() }
         tab("ADB") { showAdb() }
         tab("Fiesta Home") { showFiestaHome() }
@@ -377,6 +378,20 @@ class ToolkitActivity : Activity() {
         row("Partition images (root only)" to { runJob("Partition images") { val s = sink("partitions") ?: return@runJob; Copier.partitions(s) } },
             "Fiesta Home crash + log" to { runJob("Crash log") { val s = sink("crash") ?: return@runJob; s.putText("fiesta-home-crash.txt", Facts.fiestaHomeCrash()); s.putText("toolkit-log.txt", Vlog.all()) } })
         text(if (Priv.suPath == null) "No root on this unit, so whole-partition images aren't possible; 'System files' gets everything readable instead." else "Root found: partition images available.")
+    }
+
+    private fun showCamera() {
+        clear("Camera test")
+        text("Test the reversing camera without reversing. 'Live view' shows each video input full screen - " +
+            "a picture means the camera and wiring work. Black or an error means no signal on that input.")
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 77)
+        val n = CameraTest.count()
+        text("Video inputs Android can see: $n")
+        if (n > 0) row(*(0 until n).map { i -> "Live view $i" to { CameraTest.live(this, i) } }.toTypedArray())
+        row("NWD reverse screen" to { CameraTest.openNwd(this) }, "Refresh" to { showCamera() })
+        text("Camera chip status:")
+        text(CameraTest.chipStatus(), mono = true)
     }
 
     private fun showUsb() {

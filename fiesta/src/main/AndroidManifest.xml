@@ -8,6 +8,9 @@
     <!-- Only used to fetch station logos once (radio-browser.info) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Switch WiFi back on: the unit turns it off at every start-up -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
 
     <application
         android:name=".FiestaApp"

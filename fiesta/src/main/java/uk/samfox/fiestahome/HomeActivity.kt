@@ -132,6 +132,7 @@ class HomeActivity : Activity() {
         loadLogo()
         HomeWatcher.backHome()
         HomeWatcher.claimHome(this)
+        Wifi.on(this)
         fixHint.visibility = if (HomeWatcher.isOn(this)) View.GONE else View.VISIBLE
         radio.start()
         // Give the screen a moment to draw, then lift the black cover (if the home-button fix put one up)
