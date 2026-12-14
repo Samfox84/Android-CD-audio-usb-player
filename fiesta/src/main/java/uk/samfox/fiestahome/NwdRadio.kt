@@ -26,6 +26,7 @@ class NwdRadio(private val ctx: Context, private val onStation: (String) -> Unit
         const val FEATURE = "com.nwd.radio.service.RadioFeature"
         const val CALLBACK = "com.nwd.radio.service.RadioCallback"
         // RadioFeature transaction codes (from the unit's AIDL stub)
+        const val T_SET_FREQUENCY = 1
         const val T_GET_FREQUENCY = 2
         const val T_SEEK = 3
         const val T_REGISTER = 24
@@ -83,6 +84,19 @@ class NwdRadio(private val ctx: Context, private val onStation: (String) -> Unit
     /** Next / previous saved station (the same as the radio widget's ◀ ▶). */
     fun preset(next: Boolean) = call(T_PRESET) { it.writeInt(if (next) 1 else 0) }
 
+    /** Tune straight to an FM frequency, in MHz (e.g. 95.8). */
+    fun tuneFm(mhz: Double) = call(T_SET_FREQUENCY) {
+        it.writeInt(Math.round(mhz * 100).toInt()); it.writeByte(0); it.writeInt(0)
+    }
+
+    /** The FM frequency playing now, in MHz, or null. */
+    var currentFm: Double? = null
+        private set
+
+    /** The station name the radio is showing (RDS), or null. */
+    var currentName: String? = null
+        private set
+
     /** Tune up / down to the next station it can hear. */
     fun seek(up: Boolean) = call(T_SEEK) { it.writeInt(if (up) 1 else 0) }
 
@@ -121,6 +135,8 @@ class NwdRadio(private val ctx: Context, private val onStation: (String) -> Unit
     /** Bands 0-2 are FM (frequency in 10 kHz: 9850 = 98.50), 3-4 are AM (in kHz). */
     private fun show(band: Int, freq: Int, ps: String?) {
         if (freq <= 0 || freq == 56789) return
+        currentFm = if (band in 0..2) freq / 100.0 else null
+        currentName = ps?.trim()?.takeIf { it.isNotEmpty() }
         val f = if (band in 0..2) String.format(Locale.UK, "%.1f FM", freq / 100.0) else "$freq AM"
         val name = ps?.trim().orEmpty()
         val text = if (name.isNotEmpty()) "$name  ·  $f" else f
