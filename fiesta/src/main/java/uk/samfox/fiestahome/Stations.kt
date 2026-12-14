@@ -31,7 +31,7 @@ object Stations {
         Station("BBC London", 94.9),
     )
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("home", Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = Store.prefs(ctx, "home")
 
     fun load(ctx: Context): List<Station> {
         val raw = prefs(ctx).getString("favourites", null) ?: return DEFAULTS

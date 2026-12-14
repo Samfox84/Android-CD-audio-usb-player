@@ -20,11 +20,11 @@ class FiestaApp : Application() {
         private const val PREFS = "crash"
         private const val SAFE_WINDOW_MS = 120_000L
 
-        fun crashFile(ctx: Context) = File(ctx.filesDir, "crash.txt")
+        fun crashFile(ctx: Context) = File(Store.files(ctx), "crash.txt")
 
         /** True when the app has crashed 3+ times in the last 2 minutes. */
         fun inSafeMode(ctx: Context): Boolean {
-            val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = Store.prefs(ctx, PREFS)
             val now = System.currentTimeMillis()
             val recent = (p.getString("times", "") ?: "").split(',')
                 .mapNotNull { it.toLongOrNull() }.filter { now - it < SAFE_WINDOW_MS }
@@ -32,7 +32,7 @@ class FiestaApp : Application() {
         }
 
         fun clearCrashes(ctx: Context) {
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("times").commit()
+            Store.prefs(ctx, PREFS).edit().remove("times").commit()
             crashFile(ctx).delete()
         }
     }
@@ -59,7 +59,7 @@ class FiestaApp : Application() {
         }
         crashFile(this).writeText(text)
         runCatching { getExternalFilesDir(null)?.let { File(it, "crash.txt").writeText(text) } }
-        val p = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = Store.prefs(this, PREFS)
         val now = System.currentTimeMillis()
         val times = ((p.getString("times", "") ?: "").split(',').mapNotNull { it.toLongOrNull() }
             .filter { now - it < SAFE_WINDOW_MS } + now).joinToString(",")

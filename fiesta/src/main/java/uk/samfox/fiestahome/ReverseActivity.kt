@@ -79,7 +79,7 @@ class ReverseActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun prefs() = getSharedPreferences(PREFS, MODE_PRIVATE)
+    private fun prefs() = Store.prefs(this, PREFS)
 
     private fun startCamera() {
         val st = surface ?: return

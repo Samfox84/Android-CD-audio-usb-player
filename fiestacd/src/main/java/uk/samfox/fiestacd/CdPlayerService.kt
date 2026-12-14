@@ -248,6 +248,7 @@ class CdPlayerService : Service() {
                 return
             }
             notResponding = 0
+            logSense(e)
             // Sense 2 / 04: "becoming ready" - the disc is still spinning up
             if (e.senseKey == 2 && e.asc == 0x04) { setStatus(CdState.Status.LOADING); return }
             false
@@ -260,9 +261,28 @@ class CdPlayerService : Service() {
         if (tracks.isEmpty()) loadDisc(d)
     }
 
+    /** Log what the drive says while it isn't ready (only when it changes), for the automatic logs. */
+    private var lastSense = ""
+    private fun logSense(e: ScsiException) {
+        val s = "sense ${e.senseKey}/${"%02X".format(e.asc)}/${"%02X".format(e.ascq)}"
+        if (s != lastSense) { lastSense = s; Log.i(TAG, "drive not ready: $s (${e.message})") }
+    }
+
+    private var tocFails = 0
+
     private fun loadDisc(d: UsbScsiDrive) {
         setStatus(CdState.Status.LOADING)
-        val (all, leadOut) = d.readToc()
+        val t0 = System.currentTimeMillis()
+        val (all, leadOut) = try {
+            d.readToc().also { tocFails = 0; Log.i(TAG, "track list read in ${System.currentTimeMillis() - t0} ms") }
+        } catch (e: ScsiException) {
+            // Fiesta: a slow disc - clear the jam and try again on the next check, keeping hold of the drive
+            tocFails++
+            Log.w(TAG, "track list failed (try $tocFails) after ${System.currentTimeMillis() - t0} ms: ${e.message}")
+            runCatching { d.recover() }
+            if (tocFails >= 8) { tocFails = 0; CdState.message = "Can't read this disc"; setStatus(CdState.Status.ERROR) }
+            return
+        }
         val audioTracks = all.filter { it.isAudio }
         if (audioTracks.isEmpty()) {
             CdState.message = "Not a music CD"

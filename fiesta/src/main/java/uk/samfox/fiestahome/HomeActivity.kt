@@ -58,7 +58,7 @@ class HomeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-        prefs = getSharedPreferences("home", MODE_PRIVATE)
+        prefs = Store.prefs(this, "home")
         radio = NwdRadio(this) { onStation(it) }
 
         val root = LinearLayout(this).apply {
@@ -370,7 +370,7 @@ class HomeActivity : Activity() {
 
     // ---------------------------------------------------------------- logo
 
-    private fun logoFile() = File(getExternalFilesDir(null) ?: filesDir, "logo.png")
+    private fun logoFile() = File(Store.files(this), "logo.png").also { Store.adopt(this, runCatching { File(getExternalFilesDir(null) ?: filesDir, "logo.png") }.getOrNull(), it) }
 
     private fun loadLogo() {
         val bmp = logoFile().takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }

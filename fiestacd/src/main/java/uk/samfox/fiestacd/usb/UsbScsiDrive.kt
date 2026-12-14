@@ -184,11 +184,11 @@ class UsbScsiDrive private constructor(
     fun readToc(): Pair<List<TocTrack>, Int> {
         var msf = false
         val d = try {
-            execute(cdb(0x43, 0, 0, 0, 0, 0, 1, 0x03, 0x24, 0), 804)
+            execute(cdb(0x43, 0, 0, 0, 0, 0, 1, 0x03, 0x24, 0), 804, timeout = 30000)
         } catch (e: ScsiException) {
             if (e.senseKey == -1) throw e
             msf = true
-            execute(cdb(0x43, 0x02, 0, 0, 0, 0, 1, 0x03, 0x24, 0), 804)
+            execute(cdb(0x43, 0x02, 0, 0, 0, 0, 1, 0x03, 0x24, 0), 804, timeout = 30000)
         }
         if (d.size < 4) throw ScsiException(-1, 0, 0, "Track list too short")
         val len = ((d[0].toInt() and 0xFF) shl 8) or (d[1].toInt() and 0xFF)

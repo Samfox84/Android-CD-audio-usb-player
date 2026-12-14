@@ -16,7 +16,7 @@ import java.net.URLEncoder
  * A station with no logo just shows its name.
  */
 object Logos {
-    private fun dir(ctx: Context) = File(ctx.filesDir, "logos").apply { mkdirs() }
+    private fun dir(ctx: Context) = File(Store.files(ctx), "logos").apply { mkdirs() }
     private fun key(name: String) = name.lowercase().replace(Regex("[^a-z0-9]+"), "_")
     private fun file(ctx: Context, name: String) = File(dir(ctx), key(name) + ".png")
     private fun missFile(ctx: Context, name: String) = File(dir(ctx), key(name) + ".none")
