@@ -62,10 +62,10 @@ object CarSetup {
         Updater.downloadAndInstall(ctx, url, "Fiesta Home ($tag)")
     }
 
-    /** The CD player (Sam's MG CD app - a standalone USB CD player that works on this unit too). */
+    /** The CD player: Fiesta CD, the Fiesta's own USB CD player (released as fiesta-cd-v…). */
     fun installCdPlayer(ctx: Context) {
         Vlog.step("Install the CD player")
-        val (tag, url) = Updater.latestAsset("mg-cd-v") ?: return Vlog.fail("couldn't find the CD player on GitHub (is the unit online?)")
+        val (tag, url) = Updater.latestAsset("fiesta-cd-v") ?: return Vlog.fail("couldn't find the CD player on GitHub (is the unit online?)")
         Updater.downloadAndInstall(ctx, url, "CD player ($tag)")
     }
 

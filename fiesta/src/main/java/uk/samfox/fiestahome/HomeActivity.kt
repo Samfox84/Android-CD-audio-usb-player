@@ -48,7 +48,7 @@ class HomeActivity : Activity() {
 
     private val defaults = mapOf(
         "carplay" to "com.zjinnova.zlink",
-        "cd" to "uk.samfox.mgcd",
+        "cd" to "uk.samfox.fiestacd",
         "radio" to "com.nwd.radio",
         "settings" to "com.android.launcher",
     )
