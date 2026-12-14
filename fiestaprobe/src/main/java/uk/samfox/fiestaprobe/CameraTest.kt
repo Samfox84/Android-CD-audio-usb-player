@@ -27,7 +27,13 @@ object CameraTest {
     fun count(): Int = runCatching { Camera.getNumberOfCameras() }.getOrDefault(0)
 
     /** Full-screen live picture from video input [id]. */
-    fun live(act: Activity, id: Int) {
+    /** Picture sizes input [id] offers (each "WxH"). */
+    fun sizes(id: Int): List<String> = runCatching {
+        val c = Camera.open(id)
+        try { c.parameters.supportedPreviewSizes.map { "${it.width}x${it.height}" }.distinct() } finally { c.release() }
+    }.getOrDefault(emptyList())
+
+    fun live(act: Activity, id: Int, size: String? = null) {
         Vlog.step("Camera test: live view from input $id")
         var cam: Camera? = null
         val d = Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
@@ -41,6 +47,10 @@ object CameraTest {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                 val r = runCatching {
                     cam = Camera.open(id).apply {
+                        if (size != null) runCatching {
+                            val (w, h) = size.split("x").map { it.toInt() }
+                            val p = parameters; p.setPreviewSize(w, h); parameters = p
+                        }
                         setPreviewTexture(st)
                         startPreview()
                     }

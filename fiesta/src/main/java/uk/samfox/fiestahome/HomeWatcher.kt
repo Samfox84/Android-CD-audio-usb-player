@@ -142,9 +142,49 @@ class HomeWatcher : AccessibilityService() {
         override fun onReceive(c: Context?, i: Intent?) { goHomeSoon() }
     }
 
+    /**
+     * Reverse gear. NWD's kernel announces it (com.android.action.ACTION_BACKCAR_STATE_CHANGE, byte
+     * extra_back_state: 1 = in reverse) and also stores it as the system setting mcu_backcar_state.
+     * When NWD's own reverse app is switched off (toolkit: "Use Fiesta Home's reverse camera"), Fiesta Home
+     * shows its own camera screen.
+     */
+    private val reverseRx = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            val st = runCatching { i?.getByteExtra("extra_back_state", 0)?.toInt() }.getOrNull()
+                ?: i?.getIntExtra("extra_back_state", 0) ?: 0
+            reverse(st == 1)
+        }
+    }
+    private val reverseObs = object : android.database.ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            val v = runCatching { android.provider.Settings.System.getInt(contentResolver, "mcu_backcar_state", 0) }.getOrDefault(0)
+            reverse(v == 1)
+        }
+    }
+    private var inReverse = false
+
+    private fun reverse(on: Boolean) {
+        if (on == inReverse) return
+        inReverse = on
+        if (!ReverseActivity.inCharge(this)) return
+        if (on) {
+            hideCover()
+            runCatching {
+                startActivity(Intent(this, ReverseActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            }
+        } else {
+            ReverseActivity.showing?.let { a -> a.runOnUiThread { a.finish() } }
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        runCatching { registerReceiver(reverseRx, IntentFilter("com.android.action.ACTION_BACKCAR_STATE_CHANGE")) }
+        runCatching {
+            contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor("mcu_backcar_state"), false, reverseObs)
+        }
         runCatching {
             registerReceiver(wake, IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
@@ -155,6 +195,8 @@ class HomeWatcher : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        runCatching { unregisterReceiver(reverseRx) }
+        runCatching { contentResolver.unregisterContentObserver(reverseObs) }
         hideCover()
         runCatching { unregisterReceiver(wake) }
         super.onDestroy()

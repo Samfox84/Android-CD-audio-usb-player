@@ -5,6 +5,7 @@
          one screen, three buttons (CarPlay, Radio, original launcher via the logo).
          No USB, no overlays, nothing killed. The only extra is HomeWatcher (the home-button fix),
          which reacts only when the screen changes app. -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <!-- Only used to fetch station logos once (radio-browser.info) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -35,6 +36,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Fiesta Home's own reversing-camera screen (used when NWD's reverse app is switched off) -->
+        <activity
+            android:name=".ReverseActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="uk.samfox.fiestahome.reverse"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
 
         <!-- Home-button fix: this unit's home buttons open the original launcher by name. -->
         <service

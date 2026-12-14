@@ -389,6 +389,17 @@ class ToolkitActivity : Activity() {
         val n = CameraTest.count()
         text("Video inputs Android can see: $n")
         if (n > 0) row(*(0 until n).map { i -> "Live view $i" to { CameraTest.live(this, i) } }.toTypedArray())
+        for (i in 0 until n) {
+            val sz = CameraTest.sizes(i)
+            if (sz.isNotEmpty()) {
+                text("Input $i picture sizes - try each; the right one gives a clean picture (the wrong one looks like grey tiles):")
+                sz.chunked(4).forEach { chunk -> row(*chunk.map { s -> s to { CameraTest.live(this, i, s) } }.toTypedArray()) }
+            }
+        }
+        text("Reverse camera: Fiesta Home can show the camera itself when you reverse (hold its screen to change the picture size). " +
+            "This switches NWD's reverse app off; 'NWD reverse camera back' undoes it.")
+        row("Use Fiesta Home's reverse camera" to { runJob("Reverse camera") { Priv.setEnabled(this, "com.nwd.backcar", false) } },
+            "NWD reverse camera back" to { runJob("Reverse camera") { Priv.setEnabled(this, "com.nwd.backcar", true) } })
         row("NWD reverse screen" to { CameraTest.openNwd(this) }, "Refresh" to { showCamera() })
         text("Camera chip status:")
         text(CameraTest.chipStatus(), mono = true)

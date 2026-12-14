@@ -106,6 +106,9 @@ class HomeActivity : Activity() {
 
         setContentView(root)
         forwardLauncherRequest(intent)
+        // The reversing camera needs camera access (asked once)
+        if (android.os.Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            runCatching { requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 5) }
     }
 
     override fun onNewIntent(intent: Intent?) {
