@@ -228,7 +228,8 @@ class ToolkitActivity : Activity() {
             "Make it the home screen" to { runJob("Set home") { CarSetup.setHome(this); CarSetup.enableHomeFix(this) } })
         text("This unit's home buttons open the original launcher by name. 'Make it the home screen' also switches on " +
             "Fiesta Home's home-button fix, which sends them back to Fiesta Home.")
-        row("Switch on home-button fix" to { runJob("Home-button fix") { CarSetup.enableHomeFix(this) } })
+        row("Switch on home-button fix" to { runJob("Home-button fix") { CarSetup.enableHomeFix(this) } },
+            "Original launcher back" to { runJob("Restore home") { CarSetup.restoreHome(this) } })
         text("3. Clean up: switch off what the car doesn't need", color = accent)
         text("Switches off ${CarSetup.SWITCH_OFF.size} apps that phone home, update themselves or eat memory:\n" +
             CarSetup.SWITCH_OFF.joinToString("\n") { "• ${it.pkg} - ${it.why}" } +

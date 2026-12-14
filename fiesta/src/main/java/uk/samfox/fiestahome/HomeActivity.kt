@@ -104,6 +104,7 @@ class HomeActivity : Activity() {
         super.onResume()
         loadLogo()
         HomeWatcher.allowLauncher = false
+        HomeWatcher.claimHome(this)
         fixHint.visibility = if (HomeWatcher.isOn(this)) View.GONE else View.VISIBLE
     }
 

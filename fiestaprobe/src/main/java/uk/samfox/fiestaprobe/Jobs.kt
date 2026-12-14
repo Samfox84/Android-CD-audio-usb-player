@@ -82,6 +82,8 @@ object Jobs {
             "block" -> { arg.forEach { FirewallVpn.setBlocked(ctx, it, true) }; if (FirewallVpn.active) FirewallVpn.start(ctx) }
             "unblock" -> { arg.forEach { FirewallVpn.setBlocked(ctx, it, false) }; if (FirewallVpn.active) FirewallVpn.start(ctx) }
             "homefix" -> CarSetup.enableHomeFix(ctx)
+            "sethome" -> CarSetup.setHome(ctx)
+            "restorehome" -> CarSetup.restoreHome(ctx)
             "update" -> Actions.run(ctx, "update", sink)
             "install-system" -> Actions.run(ctx, "install-system", sink)
             "cd" -> { val w = when (arg.firstOrNull()) { "spinup" -> 1; "eject" -> 2; else -> 0 }; Cd.drives(ctx).forEach { Cd.startStop(ctx, it, w) } }

@@ -62,12 +62,32 @@ object CarSetup {
         Updater.downloadAndInstall(ctx, url, "Fiesta Home ($tag)")
     }
 
-    /** Makes Fiesta Home the home screen. On this unit the home buttons ignore that, so the home-button fix does the real work. */
+    /**
+     * Makes Fiesta Home the home screen. This NWD firmware chooses the home screen from the property
+     * persist.nwd.launcher.default (checked before Android's own default), so we set that the way NWD's
+     * Factory settings does: a com.nwd.action.ACTION_SET_SYSTEM_PROP broadcast to their framework.
+     */
     fun setHome(ctx: Context) {
         Vlog.step("Make Fiesta Home the home screen")
         if (!Updater.installed(ctx, "uk.samfox.fiestahome")) return Vlog.fail("Fiesta Home isn't installed yet")
-        if (Priv.tryCmd("set home", "cmd package set-home-activity uk.samfox.fiestahome/.HomeActivity")) return
-        Vlog.info("Android won't let the toolkit set the default home here - not needed: the home-button fix below handles it")
+        Vlog.info("before: persist.nwd.launcher.default = ${Priv.prop("persist.nwd.launcher.default")}")
+        ctx.sendBroadcast(Intent("com.nwd.action.ACTION_SET_SYSTEM_PROP")
+            .putExtra("extra_prop_name", "persist.nwd.launcher.default")
+            .putExtra("extra_prop_value", "uk.samfox.fiestahome"))
+        Thread.sleep(1500)
+        val after = Priv.prop("persist.nwd.launcher.default")
+        if (after == "uk.samfox.fiestahome") Vlog.ok("home screen is now Fiesta Home (press Home to check)")
+        else Vlog.fail("the unit didn't take it (still '$after')")
+    }
+
+    /** Puts the original NWD launcher back as the home screen. */
+    fun restoreHome(ctx: Context) {
+        Vlog.step("Put the original launcher back as home")
+        ctx.sendBroadcast(Intent("com.nwd.action.ACTION_SET_SYSTEM_PROP")
+            .putExtra("extra_prop_name", "persist.nwd.launcher.default")
+            .putExtra("extra_prop_value", "com.android.launcher"))
+        Thread.sleep(1500)
+        Vlog.info("persist.nwd.launcher.default = ${Priv.prop("persist.nwd.launcher.default")}")
     }
 
     /**

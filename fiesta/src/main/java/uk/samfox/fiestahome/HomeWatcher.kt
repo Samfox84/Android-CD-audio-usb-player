@@ -29,6 +29,29 @@ class HomeWatcher : AccessibilityService() {
         /** Packages that pop up over other apps and shouldn't count as "you left". */
         private val IGNORE = setOf("android", "com.android.systemui", "com.google.android.inputmethod.latin")
 
+        private const val PROP = "persist.nwd.launcher.default"
+
+        /**
+         * The real fix. This NWD firmware picks the home screen from the system property
+         * persist.nwd.launcher.default (PackageManagerService.chooseBestActivity checks it before Android's own
+         * default), and it's set to com.android.launcher. NWD's framework sets properties for any app that sends
+         * com.nwd.action.ACTION_SET_SYSTEM_PROP (NwdSendKeyManager.SetPropReceiver), which is how their own
+         * Factory settings does it. So we point it at Fiesta Home - and do it again on every start in case
+         * Factory settings puts it back.
+         */
+        fun claimHome(ctx: Context) {
+            val now = runCatching {
+                Class.forName("android.os.SystemProperties").getMethod("get", String::class.java, String::class.java)
+                    .invoke(null, PROP, "") as String
+            }.getOrDefault("")
+            if (now == ctx.packageName) return
+            runCatching {
+                ctx.sendBroadcast(Intent("com.nwd.action.ACTION_SET_SYSTEM_PROP")
+                    .putExtra("extra_prop_name", PROP)
+                    .putExtra("extra_prop_value", ctx.packageName))
+            }
+        }
+
         fun isOn(ctx: Context): Boolean {
             val list = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
             return list.split(':').any { it.startsWith(ctx.packageName + "/") }
