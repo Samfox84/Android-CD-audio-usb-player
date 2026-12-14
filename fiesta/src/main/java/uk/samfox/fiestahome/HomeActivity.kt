@@ -133,6 +133,8 @@ class HomeActivity : Activity() {
         HomeWatcher.claimHome(this)
         fixHint.visibility = if (HomeWatcher.isOn(this)) View.GONE else View.VISIBLE
         radio.start()
+        // Give the screen a moment to draw, then lift the black cover (if the home-button fix put one up)
+        window.decorView.postDelayed({ HomeWatcher.shown() }, 150)
     }
 
     override fun onPause() {

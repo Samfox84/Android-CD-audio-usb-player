@@ -7,6 +7,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.view.View
+import android.view.WindowManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 
@@ -42,6 +46,11 @@ class HomeWatcher : AccessibilityService() {
 
         private val launcherAllowed get() = inLauncher || System.currentTimeMillis() < allowUntil
 
+        @Volatile private var instance: HomeWatcher? = null
+
+        /** Called by Fiesta Home once it's on screen: take the black cover away. */
+        fun shown() { instance?.let { w -> w.main.post { w.hideCover() } } }
+
         /** Packages that pop up over other apps and shouldn't count as "you left". */
         private val IGNORE = setOf("android", "com.android.systemui", "com.google.android.inputmethod.latin")
 
@@ -74,7 +83,39 @@ class HomeWatcher : AccessibilityService() {
         }
     }
 
-    private val main = Handler(Looper.getMainLooper())
+    val main = Handler(Looper.getMainLooper())
+
+    /**
+     * A plain black screen laid over everything while we switch to Fiesta Home, so the original launcher
+     * isn't seen flashing up first. Accessibility services can draw this without any extra permission.
+     * It's removed as soon as Fiesta Home is showing, and after 3 seconds at most whatever happens.
+     */
+    private var cover: View? = null
+    private val coverTimeout = Runnable { hideCover() }
+
+    private fun showCover() {
+        if (cover != null) return
+        runCatching {
+            val v = View(this).apply { setBackgroundColor(Color.BLACK) }
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                PixelFormat.OPAQUE)
+            (getSystemService(WINDOW_SERVICE) as WindowManager).addView(v, lp)
+            cover = v
+        }
+        main.removeCallbacks(coverTimeout)
+        main.postDelayed(coverTimeout, 3000)
+    }
+
+    fun hideCover() {
+        main.removeCallbacks(coverTimeout)
+        val v = cover ?: return
+        cover = null
+        runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(v) }
+    }
 
     /** The app on screen, as far as we've seen. null = nothing seen yet (just started). */
     private var lastPkg: String? = null
@@ -91,6 +132,7 @@ class HomeWatcher : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         runCatching {
             registerReceiver(wake, IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
@@ -100,18 +142,24 @@ class HomeWatcher : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        instance = null
+        hideCover()
         runCatching { unregisterReceiver(wake) }
         super.onDestroy()
     }
 
     private fun goHomeSoon() {
+        // Cover the screen straight away if the old launcher is what's (probably) coming back
+        val p0 = lastPkg
+        if ((p0 == null || p0 == LAUNCHER) && !launcherAllowed) showCover()
         main.postDelayed({
             val p = lastPkg
-            if ((p == null || p == LAUNCHER) && !launcherAllowed) goHome()
+            if ((p == null || p == LAUNCHER) && !launcherAllowed) goHome() else hideCover()
         }, 1000)
     }
 
     private fun goHome() {
+        showCover()
         runCatching {
             startActivity(Intent(this, HomeActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
