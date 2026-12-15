@@ -91,6 +91,12 @@ class FirewallVpn : VpnService() {
 /** Starts the firewall again after the unit boots, if it was on. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            // The Toolkit just updated itself: start the log recorder again and reopen it if it was on screen
+            LogShipper.start(ctx)
+            AutoUpdate.afterSelfUpdate(ctx)
+            return
+        }
         runCatching { Power.recordBoot(ctx) }
         // Always-on log recorder: everything from start-up, sent to the server whenever it's reachable
         LogShipper.start(ctx)
