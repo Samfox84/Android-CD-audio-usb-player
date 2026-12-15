@@ -89,6 +89,14 @@ class UsbScsiDrive private constructor(
         }
     }
 
+    /**
+     * Fiesta: grab the drive again, by force. If the unit's own USB-storage driver (or anything
+     * else) has slipped in and taken it, this throws it off and gives the drive back to us.
+     * Cheap, so it's done on every check.
+     */
+    @Synchronized
+    fun reclaim(): Boolean = runCatching { connection.claimInterface(itf, true) }.getOrDefault(false)
+
     @Synchronized
     fun close() {
         runCatching { connection.releaseInterface(itf) }

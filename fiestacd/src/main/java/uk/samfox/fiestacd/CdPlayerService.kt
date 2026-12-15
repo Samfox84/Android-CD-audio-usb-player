@@ -119,6 +119,7 @@ class CdPlayerService : Service() {
             })
         }
 
+        Thread { Rivals.stop(this) }.start()
         startPolling()
         startWriter()
     }
@@ -211,7 +212,7 @@ class CdPlayerService : Service() {
         var d = drive
         if (d == null) {
             // After losing the drive, give it a few seconds to settle before grabbing it again
-            if (System.currentTimeMillis() - lostAt < 5000) return
+            if (System.currentTimeMillis() - lostAt < 1500) return
             val dev = findDriveDevice()
             if (dev == null) { setStatus(CdState.Status.NO_DRIVE); return }
             if (!usb.hasPermission(dev)) {
@@ -228,10 +229,13 @@ class CdPlayerService : Service() {
                 }
                 if (!usb.hasPermission(dev)) { setStatus(CdState.Status.WAITING_PERMISSION); return }
             }
+            Rivals.stop(this)
             d = UsbScsiDrive.open(usb, dev)
             drive = d
-            Log.i(TAG, "Opened drive ${d.name}")
+            Log.i(TAG, "Opened drive ${d.name} - holding it")
         }
+        // Fiesta: keep hold. Force-grab it again every check, so nothing else can take it.
+        if (!d.reclaim()) Log.w(TAG, "couldn't re-grab the drive this time")
         // While playing, the reader notices problems itself; don't disturb the drive.
         if (wantPlay && tracks.isNotEmpty()) return
         val ready = try {
@@ -241,7 +245,7 @@ class CdPlayerService : Service() {
                 // Fiesta: don't let go of the drive straight away. Letting go hands it back to the
                 // unit's own USB-storage driver, which then fights us for it. Clear the jam and retry.
                 notResponding++
-                if (notResponding >= 6) { notResponding = 0; driveLost("CD drive not responding"); return }
+                if (notResponding >= 6) { notResponding = 0; regrab(d); return }
                 runCatching { d.recover() }
                 CdState.message = "CD drive is waking up…"
                 setStatus(CdState.Status.LOADING)
@@ -303,6 +307,21 @@ class CdPlayerService : Service() {
         if (getSharedPreferences("fiestacd", MODE_PRIVATE).getBoolean("cdAutoPlay", true)) {
             seekTo(startLba, andPlay = true)
         }
+    }
+
+    /**
+     * Fiesta: the drive has gone quiet. Instead of letting go (which hands it to the unit's own
+     * driver), open a fresh connection straight away and grab it again by force.
+     */
+    private fun regrab(old: UsbScsiDrive) {
+        Log.w(TAG, "drive quiet - re-grabbing it without letting go for long")
+        val dev = findDriveDevice() ?: run { driveLost("CD drive unplugged"); return }
+        old.close()
+        val fresh = runCatching { UsbScsiDrive.open(usb, dev) }.getOrNull()
+        if (fresh == null) { driveLost("CD drive not responding"); return }
+        drive = fresh
+        CdState.message = "CD drive is waking up…"
+        setStatus(CdState.Status.LOADING)
     }
 
     private fun driveLost(why: String) {
