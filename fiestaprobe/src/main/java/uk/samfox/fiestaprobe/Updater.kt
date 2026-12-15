@@ -91,6 +91,58 @@ object Updater {
         install(ctx, f, label)
     }
 
+    /** True if [pkg] is installed but signed with a different key from this Toolkit (so an update would be refused). */
+    fun keyDiffers(ctx: Context, pkg: String): Boolean = runCatching {
+        @Suppress("DEPRECATION")
+        fun sig(p: String) = ctx.packageManager.getPackageInfo(p, android.content.pm.PackageManager.GET_SIGNATURES).signatures.map { it.toCharsString() }.toSet()
+        sig(pkg) != sig(ctx.packageName)
+    }.getOrDefault(false)
+
+    /** Removes an app completely, without asking (the Toolkit has the platform key). Waits until it's done. */
+    fun uninstall(ctx: Context, pkg: String, label: String): Boolean {
+        if (!installed(ctx, pkg)) { Vlog.info("$label isn't installed"); return true }
+        Vlog.step("Remove $label ($pkg)")
+        val done = java.util.concurrent.CountDownLatch(1)
+        var ok = false
+        val action = "uk.samfox.fiestaprobe.UNINSTALL.$pkg"
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)
+                if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    Vlog.warn("$label: Android wants you to confirm - tap OK")
+                    @Suppress("DEPRECATION")
+                    (i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))?.let { c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    return
+                }
+                ok = st == PackageInstaller.STATUS_SUCCESS
+                if (!ok) Vlog.fail("$label couldn't be removed ($st): ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+                done.countDown()
+            }
+        }
+        ctx.applicationContext.registerReceiver(r, IntentFilter(action))
+        runCatching {
+            ctx.packageManager.packageInstaller.uninstall(pkg, PendingIntent.getBroadcast(ctx, pkg.hashCode(),
+                Intent(action).setPackage(ctx.packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)).intentSender)
+        }.onFailure { Vlog.fail("remove $label: ${Vlog.why(it)}"); done.countDown() }
+        done.await(60, java.util.concurrent.TimeUnit.SECONDS)
+        runCatching { ctx.applicationContext.unregisterReceiver(r) }
+        if (ok || !installed(ctx, pkg)) { Vlog.ok("$label removed"); return true }
+        return false
+    }
+
+    /** Installs and waits until Android has finished (or 2 minutes pass). */
+    fun installAndWait(ctx: Context, url: String, label: String, pkg: String): Boolean {
+        val before = runCatching { ctx.packageManager.getPackageInfo(pkg, 0).lastUpdateTime }.getOrDefault(0L)
+        downloadAndInstall(ctx, url, label)
+        repeat(120) {
+            val now = runCatching { ctx.packageManager.getPackageInfo(pkg, 0).lastUpdateTime }.getOrDefault(0L)
+            if (now != 0L && now != before) return true
+            Thread.sleep(1000)
+        }
+        return false
+    }
+
     fun install(ctx: Context, apk: File, label: String) {
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)

@@ -21,10 +21,28 @@ android {
         versionName = "0.1." + ((findProperty("fiestaBuild") as String?) ?: "0")
     }
 
+    // Signed with the public AOSP platform test-key (keys/platform.p12, same as the Toolkit and
+    // Fiesta CD). It used to use a throwaway debug key that changed on every build, which is why
+    // updates failed and Fiesta Home had to be uninstalled first. Now every build has the same key.
+    signingConfigs {
+        create("platform") {
+            storeFile = file("keys/platform.p12")
+            storeType = "PKCS12"
+            storePassword = "android"
+            keyAlias = "platform"
+            keyPassword = "android"
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("platform")
+        }
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("platform")
         }
     }
     compileOptions {

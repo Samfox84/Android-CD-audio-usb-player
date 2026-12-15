@@ -59,7 +59,27 @@ object CarSetup {
     /** Downloads the newest Fiesta Home from GitHub and installs it (silently - this unit lets the toolkit install). */
     fun installFiestaHome(ctx: Context) {
         val (tag, url) = Updater.latestAsset("fiesta-home-v") ?: return Vlog.fail("couldn't find Fiesta Home on GitHub (is the unit online?)")
-        Updater.downloadAndInstall(ctx, url, "Fiesta Home ($tag)")
+        val pkg = "uk.samfox.fiestahome"
+        // Old Fiesta Home builds were signed with a key that changed every build, so Android refuses to
+        // update them. If the one on the unit is one of those, remove it first (one time only), then
+        // install and put the home-screen settings straight back.
+        val swap = Updater.installed(ctx, pkg) && Updater.keyDiffers(ctx, pkg)
+        if (swap) {
+            Vlog.info("the Fiesta Home on the unit has an old signing key - removing it first (one time only)")
+            if (!Updater.uninstall(ctx, pkg, "old Fiesta Home")) return Vlog.fail("couldn't remove the old Fiesta Home - uninstall it in Settings → Apps, then tap Install again")
+        }
+        if (!Updater.installAndWait(ctx, url, "Fiesta Home ($tag)", pkg)) return Vlog.warn("install still going - when it finishes tap 'Make it the home screen'")
+        if (swap) {
+            Vlog.info("putting the home-screen settings back")
+            setHome(ctx); enableHomeFix(ctx)
+            if (ctx.getSharedPreferences("toolkit", Context.MODE_PRIVATE).getBoolean("bootAppAuto", false)) bootToFiestaHome(ctx, true)
+        }
+    }
+
+    /** Removes the old MG CD app (made for the MG4). On the Fiesta it fought Fiesta CD for the CD drive. */
+    fun removeOldMgCd(ctx: Context) {
+        Priv.forceStop(ctx, "uk.samfox.mgcd")
+        Updater.uninstall(ctx, "uk.samfox.mgcd", "old MG CD app")
     }
 
     /** The CD player: Fiesta CD, the Fiesta's own USB CD player (released as fiesta-cd-v…). */
