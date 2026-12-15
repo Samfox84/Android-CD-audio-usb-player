@@ -461,13 +461,18 @@ class CdPlayerService : Service() {
 
     private fun startReader() {
         val gen = generation
+        val askedAt = System.currentTimeMillis()
         readerThread = Thread {
             var failures = 0
+            var first = true
             while (running && gen == generation && readLba < endLba) {
                 val d = drive ?: break
                 val count = minOf(SECTORS_PER_CHUNK, endLba - readLba)
                 val data = try {
-                    d.readCd(readLba, count).also { failures = 0; if (CdState.lowPower) powerOk() }
+                    d.readCd(readLba, count).also {
+                        failures = 0; if (CdState.lowPower) powerOk()
+                        if (first) { first = false; Log.i(TAG, "music arriving ${System.currentTimeMillis() - askedAt} ms after the track was picked") }
+                    }
                 } catch (e: ScsiException) {
                     if (e.senseKey == -1) { powerTrouble("no answer while playing"); driveLost("CD drive not responding"); break }
                     if (e.senseKey == 2) { // not ready: disc removed

@@ -82,6 +82,16 @@ class UsbScsiDrive private constructor(
                 throw IllegalStateException("Cannot take control of the USB drive")
             }
             if (Build.VERSION.SDK_INT >= 21) runCatching { conn.setInterface(itf) }
+            // Fiesta: the unit's own USB-storage driver talks to the drive before we take it, and we take it by
+            // force - often in the middle of one of its commands. The drive is then still waiting to finish that
+            // command, so our first command (the track list) hangs until the connection is reopened (15 Dec logs:
+            // 31 s hang, then 7 ms after reopening). A standard mass-storage reset clears that half-finished
+            // command straight away, so the first read answers at once.
+            runCatching {
+                conn.controlTransfer(0x21, 0xFF, 0, itf.id, null, 0, 2000) // Bulk-Only Mass Storage Reset
+                conn.controlTransfer(0x02, 0x01, 0, epIn!!.address, null, 0, 2000) // clear halt IN
+                conn.controlTransfer(0x02, 0x01, 0, epOut!!.address, null, 0, 2000) // clear halt OUT
+            }
             val n = if (Build.VERSION.SDK_INT >= 21) {
                 listOfNotNull(device.manufacturerName, device.productName).joinToString(" ")
             } else ""
