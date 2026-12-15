@@ -21,11 +21,29 @@ import android.util.Log
  * What we do: whenever the unit is awake (start-up, screen on, Fiesta Home opening) we switch airplane
  * mode off and WiFi on. While awake, if anything switches WiFi off, we put it back after 3 s.
  * We never fight airplane mode while the screen is off, so NWD's battery saving at switch-off still works.
+ *
+ * CarPlay comes first: ZLink switches on the unit's own WiFi hotspot for wireless CarPlay, and on this unit
+ * that switches normal WiFi off. The 15 Dec drive log showed us switching WiFi back on, which killed the
+ * hotspot, ZLink restarting it a minute later, and round again all drive. So: whenever the hotspot is on
+ * (or ZLink started it in the last 2 minutes), we leave WiFi alone.
  */
 object Wifi {
     private const val TAG = "FiestaWifi"
     private val main = Handler(Looper.getMainLooper())
     private var watching = false
+    @Volatile private var hotspotAt = 0L
+
+    /** True while the unit's WiFi hotspot (used by ZLink for wireless CarPlay) is on or starting. */
+    private fun hotspotOn(c: Context): Boolean {
+        val st = runCatching {
+            val wm = c.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wm.javaClass.getMethod("getWifiApState").invoke(wm) as Int
+        }.getOrDefault(11)
+        return st == 12 || st == 13 // ENABLING, ENABLED
+    }
+
+    private fun carPlayNeedsHotspot(c: Context): Boolean =
+        hotspotOn(c) || System.currentTimeMillis() - hotspotAt < 120_000
 
     private fun awake(c: Context) = runCatching { (c.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive }.getOrDefault(true)
 
@@ -33,6 +51,8 @@ object Wifi {
     fun on(ctx: Context) {
         val c = ctx.applicationContext
         if (!awake(c)) return
+        watch(c)
+        if (carPlayNeedsHotspot(c)) { Log.i(TAG, "CarPlay hotspot is on - leaving WiFi alone so CarPlay keeps working"); return }
         // Airplane mode left on from switch-off: turn it off (Fiesta Home has the platform key for this)
         val airplane = runCatching { Settings.Global.getInt(c.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1 }.getOrDefault(false)
         if (airplane) {
@@ -53,7 +73,6 @@ object Wifi {
                 Log.i(TAG, "WiFi was off - switching it on: ${if (ok) "accepted" else "REFUSED"}")
             }
         }.onFailure { Log.w(TAG, "couldn't switch WiFi on: $it") }
-        watch(c)
     }
 
     /** Puts WiFi back on if something switches it off while the unit is awake. */
@@ -64,9 +83,17 @@ object Wifi {
             override fun onReceive(x: Context, i: Intent) {
                 when (i.action) {
                     Intent.ACTION_SCREEN_ON -> { main.postDelayed({ on(c) }, 1500); main.postDelayed({ on(c) }, 6000) }
+                    "android.net.wifi.WIFI_AP_STATE_CHANGED" -> {
+                        val st = i.getIntExtra("wifi_state", -1)
+                        if (st == 12 || st == 13) { hotspotAt = System.currentTimeMillis(); Log.i(TAG, "CarPlay hotspot switched on ($st) - WiFi stays off while it's needed") }
+                        else if (st == 11) {
+                            Log.i(TAG, "CarPlay hotspot switched off - WiFi back on in 2 min if it's still off")
+                            main.postDelayed({ on(c) }, 121_000)
+                        }
+                    }
                     WifiManager.WIFI_STATE_CHANGED_ACTION ->
                         if (i.getIntExtra(WifiManager.EXTRA_WIFI_STATE, -1) == WifiManager.WIFI_STATE_DISABLED && awake(c)) {
-                            Log.i(TAG, "something switched WiFi off while the unit is awake - putting it back in 3 s")
+                            Log.i(TAG, "WiFi went off while awake - checking in 3 s (unless the CarPlay hotspot took over)")
                             main.postDelayed({ on(c) }, 3000)
                         }
                 }
@@ -75,6 +102,7 @@ object Wifi {
         runCatching {
             c.registerReceiver(rx, IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON); addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+                addAction("android.net.wifi.WIFI_AP_STATE_CHANGED")
             })
         }
     }
