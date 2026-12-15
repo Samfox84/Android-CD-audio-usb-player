@@ -14,6 +14,9 @@ object CdState {
     @Volatile var positionSec: Int = 0
     @Volatile var trackLengthSec: Int = 0
     @Volatile var message: String = ""
+    /** Fiesta: the drive keeps dropping out the way it does without enough power (lighter charger unplugged / engine off). */
+    @Volatile var lowPower: Boolean = false
+    const val LOW_POWER_TEXT = "Plug in the lighter-socket charger to play CDs"
 
     private val main = Handler(Looper.getMainLooper())
     private val listeners = LinkedHashSet<() -> Unit>()
@@ -27,7 +30,7 @@ object CdState {
     }
 
     /** One short line for the CD panel on the home screen */
-    fun shortText(): String = when (status) {
+    fun shortText(): String = if (lowPower) "Plug in lighter charger" else when (status) {
         Status.NO_DRIVE -> "No CD drive"
         Status.WAITING_PERMISSION -> "Allow the CD drive"
         Status.NO_DISC -> "No disc"

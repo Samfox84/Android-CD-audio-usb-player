@@ -130,10 +130,16 @@ class PlayerActivity : Activity() {
 
         status = text(40f, textMain, bold = true)
         col.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        powerNote = text(22f, textDim).apply {
+            this.text = "The CD drive isn't getting enough power. Check the charger in the lighter socket is plugged in, and the engine is running."
+            visibility = View.GONE
+        }
+        col.addView(powerNote)
         timeLine = text(24f, textDim)
         col.addView(timeLine)
 
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        buttonRow = buttons
         fun button(label: String, action: String): TextView = text(36f, textMain, bold = true).apply {
             this.text = label
             background = rounded(panel)
@@ -153,7 +159,7 @@ class PlayerActivity : Activity() {
         playButton = button("▶", CdPlayerService.ACTION_TOGGLE)
         buttons.addView(playButton, lp())
         buttons.addView(button("⏭", CdPlayerService.ACTION_NEXT), lp())
-        buttons.addView(button("⏏", CdPlayerService.ACTION_EJECT), lp())
+        buttons.addView(button("⏏", CdPlayerService.ACTION_EJECT).apply { tag = "eject" }, lp())
         col.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
 
         // Floating controls toggle + auto-play toggle
@@ -192,7 +198,26 @@ class PlayerActivity : Activity() {
 
     private fun floatOn() = getSharedPreferences("fiestacd", MODE_PRIVATE).getBoolean("floatControls", true)
 
+    private lateinit var powerNote: TextView
+    private lateinit var buttonRow: LinearLayout
+
     private fun refresh() {
+        // Fiesta: greyed out with a note while the drive is short of power
+        val low = CdState.lowPower
+        powerNote.visibility = if (low) View.VISIBLE else View.GONE
+        buttonRow.alpha = if (low) 0.3f else 1f
+        for (i in 0 until buttonRow.childCount) {
+            val b = buttonRow.getChildAt(i)
+            // Eject still works so a disc can always come out
+            if (b.tag != "eject") { b.isEnabled = !low; b.isClickable = !low }
+        }
+        if (low) {
+            status.text = CdState.LOW_POWER_TEXT
+            timeLine.text = ""
+            playButton.text = "▶"
+            floatButton.text = "Floating controls: " + (if (floatOn()) "ON" else "OFF")
+            return
+        }
         status.text = when (CdState.status) {
             CdState.Status.PLAYING, CdState.Status.PAUSED -> "Track ${CdState.track} of ${CdState.trackCount}"
             else -> CdState.shortText()

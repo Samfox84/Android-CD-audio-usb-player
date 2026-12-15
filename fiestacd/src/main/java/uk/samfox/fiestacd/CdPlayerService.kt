@@ -162,11 +162,50 @@ class CdPlayerService : Service() {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     @Suppress("DEPRECATION")
                     val d = i.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-                    if (d != null && d.deviceName == drive?.deviceName) Thread { driveLost("CD drive unplugged") }.start()
+                    if (d != null && d.deviceName == drive?.deviceName) { detachedAt = System.currentTimeMillis(); Thread { driveLost("CD drive unplugged") }.start() }
+                }
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                    // Dropping off and coming straight back is what the drive does when its power sags
+                    if (System.currentTimeMillis() - detachedAt < 30000) powerTrouble("drive dropped off USB and came back")
+                    synchronized(lock) { lock.notifyAll() }
                 }
                 else -> synchronized(lock) { lock.notifyAll() } // attached or permission answered: look again
             }
         }
+    }
+
+    // ---------------------------------------------------------------- Fiesta: power check
+    //
+    // A USB CD drive can't report its own voltage. But without the lighter-socket charger it shows clear
+    // signs: it stops answering completely, or drops off USB and comes back. (A slow disc spinning up
+    // answers "becoming ready" instead, so that isn't counted.) Two of these within 90 s = low power.
+    // It clears as soon as the drive reads a disc properly again.
+
+    private var detachedAt = 0L
+    private val powerEvents = ArrayDeque<Long>()
+
+    private fun powerTrouble(why: String) {
+        val now = System.currentTimeMillis()
+        synchronized(powerEvents) {
+            powerEvents.addLast(now)
+            while (powerEvents.isNotEmpty() && now - powerEvents.first() > 90000) powerEvents.removeFirst()
+            Log.w(TAG, "power check: $why (${powerEvents.size} in 90 s)")
+            if (powerEvents.size >= 2 && !CdState.lowPower) {
+                Log.w(TAG, "power check: LOW POWER - asking for the lighter-socket charger")
+                CdState.lowPower = true
+                if (wantPlay) pause()
+                CdState.changed()
+                updateSession()
+            }
+        }
+    }
+
+    private fun powerOk() {
+        if (!CdState.lowPower) return
+        synchronized(powerEvents) { powerEvents.clear() }
+        CdState.lowPower = false
+        Log.i(TAG, "power check: drive reading properly again - power OK")
+        CdState.changed()
     }
 
     private fun findDriveDevice(): UsbDevice? =
@@ -278,8 +317,9 @@ class CdPlayerService : Service() {
         setStatus(CdState.Status.LOADING)
         val t0 = System.currentTimeMillis()
         val (all, leadOut) = try {
-            d.readToc().also { tocFails = 0; Log.i(TAG, "track list read in ${System.currentTimeMillis() - t0} ms") }
+            d.readToc().also { tocFails = 0; powerOk(); Log.i(TAG, "track list read in ${System.currentTimeMillis() - t0} ms") }
         } catch (e: ScsiException) {
+            if (e.senseKey == -1) powerTrouble("no answer while reading the track list")
             // Fiesta: a slow disc - clear the jam and try again on the next check, keeping hold of the drive
             tocFails++
             Log.w(TAG, "track list failed (try $tocFails) after ${System.currentTimeMillis() - t0} ms: ${e.message}")
@@ -304,7 +344,7 @@ class CdPlayerService : Service() {
         playedLba = startLba
         updatePosition()
         setStatus(CdState.Status.READY)
-        if (getSharedPreferences("fiestacd", MODE_PRIVATE).getBoolean("cdAutoPlay", true)) {
+        if (!CdState.lowPower && getSharedPreferences("fiestacd", MODE_PRIVATE).getBoolean("cdAutoPlay", true)) {
             seekTo(startLba, andPlay = true)
         }
     }
@@ -315,6 +355,7 @@ class CdPlayerService : Service() {
      */
     private fun regrab(old: UsbScsiDrive) {
         Log.w(TAG, "drive quiet - re-grabbing it without letting go for long")
+        powerTrouble("drive stopped answering")
         val dev = findDriveDevice() ?: run { driveLost("CD drive unplugged"); return }
         old.close()
         val fresh = runCatching { UsbScsiDrive.open(usb, dev) }.getOrNull()
@@ -353,6 +394,7 @@ class CdPlayerService : Service() {
 
     fun play() {
         if (tracks.isEmpty()) return
+        if (CdState.lowPower) { CdState.changed(); return } // greyed out until the charger is back
         @Suppress("DEPRECATION")
         val granted = audio.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
         if (granted != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
@@ -421,9 +463,9 @@ class CdPlayerService : Service() {
                 val d = drive ?: break
                 val count = minOf(SECTORS_PER_CHUNK, endLba - readLba)
                 val data = try {
-                    d.readCd(readLba, count).also { failures = 0 }
+                    d.readCd(readLba, count).also { failures = 0; if (CdState.lowPower) powerOk() }
                 } catch (e: ScsiException) {
-                    if (e.senseKey == -1) { driveLost("CD drive not responding"); break }
+                    if (e.senseKey == -1) { powerTrouble("no answer while playing"); driveLost("CD drive not responding"); break }
                     if (e.senseKey == 2) { // not ready: disc removed
                         tracks = emptyList(); discId = ""; wantPlay = false
                         setStatus(CdState.Status.NO_DISC); updateSession(); break

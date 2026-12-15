@@ -94,7 +94,7 @@ object Updater {
     /** True if [pkg] is installed but signed with a different key from this Toolkit (so an update would be refused). */
     fun keyDiffers(ctx: Context, pkg: String): Boolean = runCatching {
         @Suppress("DEPRECATION")
-        fun sig(p: String) = ctx.packageManager.getPackageInfo(p, android.content.pm.PackageManager.GET_SIGNATURES).signatures.map { it.toCharsString() }.toSet()
+        fun sig(p: String) = ctx.packageManager.getPackageInfo(p, android.content.pm.PackageManager.GET_SIGNATURES).signatures?.map { it.toCharsString() }?.toSet() ?: emptySet<String>()
         sig(pkg) != sig(ctx.packageName)
     }.getOrDefault(false)
 
