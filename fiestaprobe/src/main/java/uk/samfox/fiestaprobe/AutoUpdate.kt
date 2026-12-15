@@ -37,7 +37,22 @@ object AutoUpdate {
         App("fiesta-cd-v", "uk.samfox.fiestacd", "Fiesta CD"),
     )
 
-    /** Called often; only really checks every 15 minutes (or straight away the first time). */
+    /** The "Update everything now" button: check and install straight away, even if music is playing. */
+    fun now(ctx: Context) {
+        if (busy) { Vlog.info("an update check is already running"); return }
+        busy = true
+        lastCheck = System.currentTimeMillis()
+        try {
+            Vlog.step("Update everything")
+            val r = runCatching { check(ctx.applicationContext, manual = true) }
+            r.exceptionOrNull()?.let { Vlog.fail("update: ${Vlog.why(it)} (is the unit on WiFi?)") }
+        } finally { busy = false }
+    }
+
+    /** The car has just reached the home WiFi (after start-up or coming home): check straight away. */
+    fun onReachedWifi(ctx: Context) { lastCheck = 0L; maybe(ctx) }
+
+    /** Called often; only really checks every few minutes (or straight away the first time). */
     fun maybe(ctx: Context) {
         val now = System.currentTimeMillis()
         if (busy || now - lastCheck < EVERY) return
@@ -103,18 +118,21 @@ object AutoUpdate {
         }.onFailure { Log.w(TAG, "couldn't reopen $top: $it") }
     }
 
-    private fun check(ctx: Context) {
+    private fun say(manual: Boolean, msg: String) { Log.i(TAG, msg); if (manual) Vlog.info(msg) }
+
+    private fun check(ctx: Context, manual: Boolean = false) {
         appCtx = ctx
         if (reversing(ctx)) { Log.i(TAG, "in reverse - updates wait"); lastCheck = 0; return }
         val rel = releases()
         for (a in apps) {
             val (n, url) = rel[a.prefix] ?: continue
             val have = build(ctx, a.pkg)
-            if (have < 0 || n <= have) continue // not installed (leave it to Sam) or already newest
+            if (have >= 0 && n <= have) { say(manual, "${a.label} is up to date (build $have)"); continue }
+            if (have < 0 && !manual) continue // not installed: only the button installs it
             if (reversing(ctx)) { Log.i(TAG, "in reverse - updates wait"); lastCheck = 0; return }
-            if (a.pkg == "uk.samfox.fiestacd" && musicPlaying(ctx)) { Log.i(TAG, "${a.label} update waiting - music is playing"); lastCheck = System.currentTimeMillis() - EVERY + 120_000; continue }
+            if (!manual && a.pkg == "uk.samfox.fiestacd" && musicPlaying(ctx)) { Log.i(TAG, "${a.label} update waiting - music is playing"); lastCheck = System.currentTimeMillis() - EVERY + 120_000; continue }
             val top = topClass(ctx)
-            Log.i(TAG, "updating ${a.label}: build $have -> $n")
+            say(manual, "updating ${a.label}: build $have -> $n")
             if (a.pkg == "uk.samfox.fiestahome") CarSetup.installFiestaHome(ctx) // handles the one-time signing-key swap
             else Updater.installAndWait(ctx, url, "${a.label} (auto-update)", a.pkg)
             Log.i(TAG, "${a.label} now build ${build(ctx, a.pkg)}")
@@ -122,11 +140,12 @@ object AutoUpdate {
         }
         // The Toolkit itself last: installing it ends this process; it starts again from MY_PACKAGE_REPLACED
         val (tn, turl) = rel["fiesta-toolkit-v"] ?: return
-        if (tn > Updater.myBuild(ctx) && !reversing(ctx)) {
+        if (tn <= Updater.myBuild(ctx)) { say(manual, "Toolkit is up to date (build ${Updater.myBuild(ctx)})"); return }
+        if (!reversing(ctx)) {
             val top = topClass(ctx)
             ctx.getSharedPreferences("toolkit", Context.MODE_PRIVATE).edit()
                 .putString("reopenAfterUpdate", if (top.startsWith("${ctx.packageName}.")) top else "").commit()
-            Log.i(TAG, "updating the Toolkit: build ${Updater.myBuild(ctx)} -> $tn")
+            say(manual, "updating the Toolkit: build ${Updater.myBuild(ctx)} -> $tn (it closes and reopens itself)")
             Updater.downloadAndInstall(ctx, turl, "Toolkit (auto-update)")
         }
     }

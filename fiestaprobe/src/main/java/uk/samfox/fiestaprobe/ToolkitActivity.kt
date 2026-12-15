@@ -230,6 +230,10 @@ class ToolkitActivity : Activity() {
     private fun showCarSetup() {
         clear("Fiesta set-up")
         text("Everything for the car, in order. Each step says what it does in the log below.")
+        text("Update everything", color = accent)
+        text("Fiesta Home, Fiesta CD and this Toolkit, all to the newest version in one go (needs WiFi). " +
+            "This also happens by itself every time the car starts on the home WiFi.")
+        row("⟳ Update everything now" to { runJob("Update everything") { AutoUpdate.now(this) } })
         text("1. Stop the unit draining the battery", color = accent)
         text("It's sleeping instead of switching off (12½ h of sleep measured overnight). In Factory settings enter 16176699, " +
             "find 'Sleep power off' and choose 'Power off after sleeping for 2 hours'. Set 'ACC Delayed Shutdown' to the lowest if it's there.")

@@ -132,10 +132,14 @@ class LogShipper : Service() {
     /** Every 30 s: if the server answers, send every file it hasn't got (all start-ups), plus the live file. */
     private fun uploadLoop() {
         val prefs = getSharedPreferences("toolkit", MODE_PRIVATE)
+        var reachable = false
         while (running) {
             runCatching {
                 val host = prefs.getString("server", "192.168.1.199:18770").orEmpty().ifBlank { "192.168.1.199:18770" }
-                if (ServerSink.ping(host).startsWith("fiesta")) {
+                val up = ServerSink.ping(host).startsWith("fiesta")
+                if (up && !reachable) AutoUpdate.onReachedWifi(this) // just reached home WiFi: check for updates now
+                reachable = up
+                if (up) {
                     // On the home WiFi: keep all the Fiesta apps on the newest version (checked before the
                     // logs go up, because home WiFi may only be there for the 2-minute start-up window)
                     AutoUpdate.maybe(this)
