@@ -96,7 +96,10 @@ class ReverseActivity : Activity() {
         val r = runCatching {
             val c = Camera.open(id)
             val sizes = runCatching { c.parameters.supportedPreviewSizes.map { it.width to it.height } }.getOrDefault(emptyList())
-            val want = prefs().getString("size", null)?.split("x")?.let { it[0].toInt() to it[1].toInt() }
+            // This unit's camera input offers 1920x1080, 1280x720, 960x288, 960x240 (15 Dec log). An ordinary
+            // reversing camera sends standard definition: 960x288 is the UK/PAL picture, 960x240 the NTSC one.
+            val want = prefs().getString("size2", null)?.split("x")?.let { it[0].toInt() to it[1].toInt() }
+                ?: sizes.firstOrNull { it == 960 to 288 } ?: sizes.firstOrNull { it == 960 to 240 }
                 ?: sizes.firstOrNull { it == 720 to 576 } ?: sizes.firstOrNull { it == 720 to 480 }
             if (want != null && want in sizes) runCatching {
                 val p = c.parameters; p.setPreviewSize(want.first, want.second); c.parameters = p
@@ -126,7 +129,7 @@ class ReverseActivity : Activity() {
         if (sizes.isEmpty()) return flash("No other sizes")
         val now = runCatching { c.parameters.previewSize.let { it.width to it.height } }.getOrNull()
         val next = sizes[(sizes.indexOf(now) + 1).mod(sizes.size)]
-        prefs().edit().putString("size", "${next.first}x${next.second}").apply()
+        prefs().edit().putString("size2", "${next.first}x${next.second}").apply()
         startCamera()
         flash("Picture size ${next.first}x${next.second}  (hold to try the next)")
     }

@@ -123,7 +123,10 @@ class HomeActivity : Activity() {
      */
     private fun forwardLauncherRequest(i: Intent?) {
         val extras = i?.extras ?: return
-        if (!extras.containsKey("show_app_in_launcher_start") && !extras.containsKey("show_desktop_page")) return
+        // Only the old launcher's "all apps" request. NOT show_desktop_page: the 15 Dec logs show the Home
+        // key's own intent carries extras, and forwarding it sent every Home press on to the old
+        // launcher (Home -> Fiesta Home -> old launcher, over and over).
+        if (!extras.containsKey("show_app_in_launcher_start")) return
         val fwd = homeIntentFor(defaults.getValue("settings")) ?: return
         HomeWatcher.allowLauncher()
         runCatching { startActivity(fwd.putExtras(extras).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

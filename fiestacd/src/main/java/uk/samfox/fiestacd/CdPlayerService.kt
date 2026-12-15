@@ -319,10 +319,14 @@ class CdPlayerService : Service() {
         val (all, leadOut) = try {
             d.readToc().also { tocFails = 0; powerOk(); Log.i(TAG, "track list read in ${System.currentTimeMillis() - t0} ms") }
         } catch (e: ScsiException) {
-            if (e.senseKey == -1) powerTrouble("no answer while reading the track list")
-            // Fiesta: a slow disc - clear the jam and try again on the next check, keeping hold of the drive
+            // Fiesta: the 15 Dec logs showed the same thing twice: the first track-list read after the
+            // drive wakes up hangs, and the moment the connection is opened afresh it reads in a few ms.
+            // So: on the first failure, reopen straight away (not a power problem). Only a failure after
+            // a fresh reopen counts towards the low-power warning.
             tocFails++
             Log.w(TAG, "track list failed (try $tocFails) after ${System.currentTimeMillis() - t0} ms: ${e.message}")
+            if (tocFails == 1) { regrab(d, countAsPower = false); return }
+            if (e.senseKey == -1) powerTrouble("no answer while reading the track list, even after reopening")
             runCatching { d.recover() }
             if (tocFails >= 8) { tocFails = 0; CdState.message = "Can't read this disc"; setStatus(CdState.Status.ERROR) }
             return
@@ -353,9 +357,9 @@ class CdPlayerService : Service() {
      * Fiesta: the drive has gone quiet. Instead of letting go (which hands it to the unit's own
      * driver), open a fresh connection straight away and grab it again by force.
      */
-    private fun regrab(old: UsbScsiDrive) {
+    private fun regrab(old: UsbScsiDrive, countAsPower: Boolean = true) {
         Log.w(TAG, "drive quiet - re-grabbing it without letting go for long")
-        powerTrouble("drive stopped answering")
+        if (countAsPower) powerTrouble("drive stopped answering")
         val dev = findDriveDevice() ?: run { driveLost("CD drive unplugged"); return }
         old.close()
         val fresh = runCatching { UsbScsiDrive.open(usb, dev) }.getOrNull()
