@@ -49,6 +49,11 @@ class ReverseActivity : Activity() {
     private var cam: Camera? = null
     private var surface: SurfaceHolder? = null
     private lateinit var label: TextView
+    private lateinit var typeBtn: TextView
+    private lateinit var sizeBtn: TextView
+    private val bg = java.util.concurrent.Executors.newSingleThreadExecutor()
+    /** Camera types to step through with the "Type" button: PAL (UK) first. */
+    private val typeOrder = intArrayOf(4, 3, 0, 1, 5)
     private val main = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,6 +79,24 @@ class ReverseActivity : Activity() {
         box.addView(label, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
         box.isLongClickable = true
         box.setOnLongClickListener { nextSize(); true }
+
+        // Two buttons on the reverse screen itself, so the right picture can be found while reversing:
+        // "Type" = what kind of camera the video chip expects (the usual cause of a scrambled picture),
+        // "Size" = picture size. Both are remembered.
+        fun btn() = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 20f; setPadding(28, 18, 28, 18)
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.argb(150, 0, 0, 0)); cornerRadius = 24f }
+        }
+        val buttons = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        typeBtn = btn().apply { setOnClickListener { nextType() } }
+        sizeBtn = btn().apply { setOnClickListener { nextSize() } }
+        buttons.addView(typeBtn)
+        buttons.addView(sizeBtn, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = 14 })
+        box.addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, 20, 20, 0) })
+        showType()
+        // First time ever: the unit is on its default type (AHD 720p), which scrambles an ordinary camera.
+        // Switch it to CVBS PAL (the usual UK camera) once, automatically.
+        if (!prefs().contains("std")) setType(4)
         setContentView(box)
         showing = this
     }
@@ -81,6 +104,7 @@ class ReverseActivity : Activity() {
     override fun onDestroy() {
         if (showing === this) showing = null
         stopCamera()
+        bg.shutdown()
         super.onDestroy()
     }
 
@@ -107,6 +131,7 @@ class ReverseActivity : Activity() {
             c.setPreviewDisplay(st)
             c.startPreview()
             cam = c
+            runCatching { c.parameters.previewSize.let { sizeBtn.text = "Size: ${it.width}x${it.height}  ▸" } }
             Log.i(TAG, "camera $id showing, size ${runCatching { c.parameters.previewSize.let { "${it.width}x${it.height}" } }.getOrDefault("?")} (offered: $sizes)")
         }
         if (r.isFailure) {
@@ -115,6 +140,31 @@ class ReverseActivity : Activity() {
             if (++tries <= 6) { flash("Camera busy - trying again…"); main.postDelayed({ startCamera() }, 800); return }
             flash("Camera couldn't open: ${r.exceptionOrNull()?.message ?: "error"}. If NWD's reverse app is still on, restart the unit (Toolkit → Camera test).")
         } else tries = 0
+    }
+
+    private fun showType() {
+        val std = prefs().getInt("std", -1)
+        typeBtn.text = "Type: " + (if (std >= 0) CameraStd.names.getOrElse(std) { "$std" } else "…") + "  ▸"
+    }
+
+    private fun nextType() {
+        val now = prefs().getInt("std", 4)
+        val next = typeOrder[(typeOrder.indexOf(now) + 1).mod(typeOrder.size)]
+        setType(next)
+    }
+
+    /** Tells the video chip which kind of camera it is, then restarts the picture. */
+    private fun setType(std: Int) {
+        prefs().edit().putInt("std", std).apply()
+        showType()
+        flash("Camera type: ${CameraStd.names.getOrElse(std) { "$std" }} - tap Type for the next")
+        bg.execute {
+            val ok = CameraStd.set(this, std)
+            main.post {
+                if (!ok) flash("Couldn't change the camera type")
+                stopCamera(); main.postDelayed({ startCamera() }, 700)
+            }
+        }
     }
 
     private fun stopCamera() {
@@ -131,13 +181,15 @@ class ReverseActivity : Activity() {
         val next = sizes[(sizes.indexOf(now) + 1).mod(sizes.size)]
         prefs().edit().putString("size2", "${next.first}x${next.second}").apply()
         startCamera()
-        flash("Picture size ${next.first}x${next.second}  (hold to try the next)")
+        flash("Picture size ${next.first}x${next.second}  (tap Size for the next)")
     }
+
+    private val hideLabel = Runnable { label.visibility = View.GONE }
 
     private fun flash(t: String) {
         label.text = t; label.visibility = View.VISIBLE
-        main.removeCallbacksAndMessages(null)
-        main.postDelayed({ label.visibility = View.GONE }, 4000)
+        main.removeCallbacks(hideLabel)
+        main.postDelayed(hideLabel, 4000)
     }
 
     /** Simple parking guide lines: green (far), yellow, red (close). */
