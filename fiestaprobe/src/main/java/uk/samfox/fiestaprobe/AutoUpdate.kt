@@ -14,7 +14,7 @@ import java.net.URL
 /**
  * Keeps Fiesta Home, Fiesta CD and the Toolkit itself on the newest GitHub release, with nobody touching
  * anything. Checked whenever the car is on the home WiFi (the log shipper calls [maybe] when the server
- * answers), at most every 15 minutes.
+ * answers), at most every 5 minutes.
  *
  * Only installs Sam's own releases from github.com/Samfox84/Android-CD-audio-usb-player - the same files
  * the Install buttons use. It never runs anything from the server.
@@ -27,7 +27,7 @@ import java.net.URL
 object AutoUpdate {
     private const val TAG = "FiestaUpdate"
     private const val API = "https://api.github.com/repos/Samfox84/Android-CD-audio-usb-player/releases?per_page=50"
-    private const val EVERY = 15 * 60_000L
+    private const val EVERY = 5 * 60_000L
     @Volatile private var lastCheck = 0L
     @Volatile private var busy = false
 

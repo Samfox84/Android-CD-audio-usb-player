@@ -26,12 +26,34 @@ import android.util.Log
  * that switches normal WiFi off. The 15 Dec drive log showed us switching WiFi back on, which killed the
  * hotspot, ZLink restarting it a minute later, and round again all drive. So: whenever the hotspot is on
  * (or ZLink started it in the last 2 minutes), we leave WiFi alone.
+ *
+ * Except the "home window": the unit's WiFi can't be on the home network and be the CarPlay hotspot at
+ * once, and ZLink keeps the hotspot on almost all the time - so with CarPlay always winning, the car never
+ * reached home WiFi and logs and auto-updates never arrived. So for the first 2 minutes after each start-up
+ * home WiFi comes first: WiFi goes on, and if it joins a known network within 25 s it is kept for the rest
+ * of the 2 minutes (logs upload, updates install), then handed to CarPlay. Away from home nothing joins,
+ * so CarPlay gets the WiFi back after 25 s.
  */
 object Wifi {
     private const val TAG = "FiestaWifi"
     private val main = Handler(Looper.getMainLooper())
     private var watching = false
     @Volatile private var hotspotAt = 0L
+    @Volatile private var wakeAt = System.currentTimeMillis()
+    @Volatile private var homeJoined = false
+    private const val HOME_WINDOW = 120_000L
+    private const val JOIN_TIME = 25_000L
+
+    private fun onNetwork(c: Context): Boolean = runCatching {
+        (c.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo.networkId != -1
+    }.getOrDefault(false)
+
+    /** True in the first 2 minutes after start-up while home WiFi should come first (see above). */
+    private fun homeWindow(c: Context): Boolean {
+        val since = System.currentTimeMillis() - wakeAt
+        if (since < HOME_WINDOW && onNetwork(c)) homeJoined = true
+        return since < HOME_WINDOW && (since < JOIN_TIME || homeJoined)
+    }
 
     /** True while the unit's WiFi hotspot (used by ZLink for wireless CarPlay) is on or starting. */
     private fun hotspotOn(c: Context): Boolean {
@@ -52,7 +74,8 @@ object Wifi {
         val c = ctx.applicationContext
         if (!awake(c)) return
         watch(c)
-        if (carPlayNeedsHotspot(c)) { Log.i(TAG, "CarPlay hotspot is on - leaving WiFi alone so CarPlay keeps working"); return }
+        if (carPlayNeedsHotspot(c) && !homeWindow(c)) { Log.i(TAG, "CarPlay hotspot is on - leaving WiFi alone so CarPlay keeps working"); return }
+        if (carPlayNeedsHotspot(c)) Log.i(TAG, "start-up home window: home WiFi first for a moment (logs + updates), then CarPlay")
         // Airplane mode left on from switch-off: turn it off (Fiesta Home has the platform key for this)
         val airplane = runCatching { Settings.Global.getInt(c.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1 }.getOrDefault(false)
         if (airplane) {
@@ -79,10 +102,18 @@ object Wifi {
     private fun watch(c: Context) {
         if (watching) return
         watching = true
+        // first start-up after power-on: watch for home WiFi joining during the window too
+        for (t in 5_000L..JOIN_TIME step 5_000L) main.postDelayed({ homeWindow(c) }, t)
         val rx = object : BroadcastReceiver() {
             override fun onReceive(x: Context, i: Intent) {
                 when (i.action) {
-                    Intent.ACTION_SCREEN_ON -> { main.postDelayed({ on(c) }, 1500); main.postDelayed({ on(c) }, 6000) }
+                    Intent.ACTION_SCREEN_ON -> {
+                        wakeAt = System.currentTimeMillis(); homeJoined = false
+                        for (t in 5_000L..JOIN_TIME step 5_000L) main.postDelayed({ homeWindow(c) }, t) // notes when home WiFi joins
+                        main.postDelayed({ on(c) }, 1500); main.postDelayed({ on(c) }, 6000)
+                        main.postDelayed({ Log.i(TAG, if (onNetwork(c)) "home WiFi joined - keeping it until 2 min after start-up" else "no known WiFi in 25 s - away from home, CarPlay can have the WiFi") }, JOIN_TIME)
+                        main.postDelayed({ Log.i(TAG, "home window over - CarPlay can have the WiFi") }, HOME_WINDOW)
+                    }
                     "android.net.wifi.WIFI_AP_STATE_CHANGED" -> {
                         val st = i.getIntExtra("wifi_state", -1)
                         if (st == 12 || st == 13) { hotspotAt = System.currentTimeMillis(); Log.i(TAG, "CarPlay hotspot switched on ($st) - WiFi stays off while it's needed") }

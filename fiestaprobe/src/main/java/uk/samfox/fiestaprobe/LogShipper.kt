@@ -136,7 +136,8 @@ class LogShipper : Service() {
             runCatching {
                 val host = prefs.getString("server", "192.168.1.199:18770").orEmpty().ifBlank { "192.168.1.199:18770" }
                 if (ServerSink.ping(host).startsWith("fiesta")) {
-                    // On the home WiFi: keep all the Fiesta apps on the newest version
+                    // On the home WiFi: keep all the Fiesta apps on the newest version (checked before the
+                    // logs go up, because home WiFi may only be there for the 2-minute start-up window)
                     AutoUpdate.maybe(this)
                     val root = File(filesDir, "autolog")
                     for (sdir in root.listFiles()?.sortedBy { it.name } ?: emptyList()) {
@@ -152,7 +153,7 @@ class LogShipper : Service() {
                 }
                 trim()
             }
-            Thread.sleep(30_000)
+            Thread.sleep(10_000)
         }
     }
 
