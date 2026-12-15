@@ -31,6 +31,18 @@ class FiestaApp : Application() {
             return recent.size >= 3
         }
 
+        /** Gives Fiesta Home camera access itself (platform key), so reverse works even after a reinstall. */
+        fun grantCamera(ctx: Context) {
+            val perm = android.Manifest.permission.CAMERA
+            if (ctx.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            val pm = ctx.packageManager
+            runCatching {
+                pm.javaClass.getMethod("grantRuntimePermission", String::class.java, String::class.java, android.os.UserHandle::class.java)
+                    .invoke(pm, ctx.packageName, perm, android.os.Process.myUserHandle())
+                android.util.Log.i("FiestaReverse", "camera access granted to Fiesta Home")
+            }.onFailure { android.util.Log.w("FiestaReverse", "couldn't grant camera access: ${it.cause ?: it}") }
+        }
+
         fun clearCrashes(ctx: Context) {
             Store.prefs(ctx, PREFS).edit().remove("times").commit()
             crashFile(ctx).delete()
@@ -44,6 +56,7 @@ class FiestaApp : Application() {
             runCatching { record(thread, e) }
             previous?.uncaughtException(thread, e)
         }
+        grantCamera(this)
     }
 
     private fun record(thread: Thread, e: Throwable) {

@@ -6,13 +6,14 @@ import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.SurfaceTexture
 import android.hardware.Camera
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
-import android.view.TextureView
+import android.util.Log
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -42,24 +43,28 @@ class ReverseActivity : Activity() {
         }.getOrDefault(false)
 
         private const val PREFS = "reverse"
+        private const val TAG = "FiestaReverse"
     }
 
     private var cam: Camera? = null
-    private var surface: SurfaceTexture? = null
+    private var surface: SurfaceHolder? = null
     private lateinit var label: TextView
     private val main = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        FiestaApp.grantCamera(this)
         val box = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        val tv = TextureView(this)
-        tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { surface = st; startCamera() }
-            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { stopCamera(); surface = null; return true }
-            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
-        }
+        // SurfaceView, not TextureView: Fiesta Home draws without the graphics chip (hardwareAccelerated=false,
+        // because this unit's PowerVR driver crashed it), and a TextureView never gets a picture surface in
+        // that mode - so the camera was never even opened and the screen stayed black.
+        val tv = SurfaceView(this)
+        tv.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(h: SurfaceHolder) { Log.i(TAG, "picture surface ready - opening camera"); surface = h; startCamera() }
+            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {}
+            override fun surfaceDestroyed(h: SurfaceHolder) { stopCamera(); surface = null }
+        })
         box.addView(tv, FrameLayout.LayoutParams(-1, -1))
         box.addView(GuideLines(this), FrameLayout.LayoutParams(-1, -1))
         label = TextView(this).apply {
@@ -96,11 +101,14 @@ class ReverseActivity : Activity() {
             if (want != null && want in sizes) runCatching {
                 val p = c.parameters; p.setPreviewSize(want.first, want.second); c.parameters = p
             }
-            c.setPreviewTexture(st)
+            c.setPreviewDisplay(st)
             c.startPreview()
             cam = c
+            Log.i(TAG, "camera $id showing, size ${runCatching { c.parameters.previewSize.let { "${it.width}x${it.height}" } }.getOrDefault("?")} (offered: $sizes)")
         }
         if (r.isFailure) {
+            Log.w(TAG, "camera $id open failed (try $tries): ${r.exceptionOrNull()}" +
+                " camera permission=${checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED}")
             if (++tries <= 6) { flash("Camera busy - trying again…"); main.postDelayed({ startCamera() }, 800); return }
             flash("Camera couldn't open: ${r.exceptionOrNull()?.message ?: "error"}. If NWD's reverse app is still on, restart the unit (Toolkit → Camera test).")
         } else tries = 0
