@@ -70,7 +70,7 @@ class HomeActivity : Activity() {
         // Top bar: logo · time · date
         val top = FrameLayout(this)
         val logoBox = FrameLayout(this).apply {
-            setOnClickListener { HomeWatcher.allowLauncher(); open("settings") }
+            setOnClickListener { showApps() }
             setOnLongClickListener { chooseLogo(); true }
         }
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true }
@@ -122,15 +122,57 @@ class HomeActivity : Activity() {
      * land here - so pass them straight back to the original launcher.
      */
     private fun forwardLauncherRequest(i: Intent?) {
+        // The old launcher crashes (ArrayIndexOutOfBounds in Workspace.getChangeStateAnimation - 15 Dec log,
+        // 9 times in 2 minutes) whenever it is sent to its all-apps screen, and Home presses were reaching it.
+        // So nothing is passed on to it any more: an "all apps" request opens Fiesta Home's own app list.
         val extras = i?.extras ?: return
-        // Only the old launcher's "all apps" request. NOT show_desktop_page: the 15 Dec logs show the Home
-        // key's own intent carries extras, and forwarding it sent every Home press on to the old
-        // launcher (Home -> Fiesta Home -> old launcher, over and over).
-        if (!extras.containsKey("show_app_in_launcher_start")) return
-        val fwd = homeIntentFor(defaults.getValue("settings")) ?: return
-        HomeWatcher.allowLauncher()
-        runCatching { startActivity(fwd.putExtras(extras).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        val wantsApps = extras.containsKey("show_app_in_launcher_start")
         i.replaceExtras(null as android.os.Bundle?)
+        if (wantsApps) window.decorView.post { showApps() }
+    }
+
+    /** Fiesta Home's own list of every app on the unit (replaces the old launcher's all-apps screen). */
+    private fun showApps() {
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); setPadding(dp(20), dp(10), dp(20), dp(12)) }
+        val head = FrameLayout(this)
+        head.addView(TextView(this).apply {
+            text = "← Home"; setTextColor(Color.WHITE); textSize = 26f; setPadding(dp(4), dp(8), dp(24), dp(8))
+            setOnClickListener { dialog.dismiss() }
+        }, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+        head.addView(TextView(this).apply { text = "Apps"; setTextColor(Color.WHITE); textSize = 30f; typeface = Typeface.DEFAULT_BOLD },
+            FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        root.addView(head, LinearLayout.LayoutParams(-1, dp(56)))
+
+        val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .filter { it.activityInfo.packageName != packageName && it.activityInfo.packageName != HomeWatcher.LAUNCHER }
+            .map { it to it.loadLabel(packageManager).toString() }
+            .sortedBy { it.second.lowercase() }
+        val grid = android.widget.GridLayout(this).apply { columnCount = 6 }
+        for ((ri, label) in apps) {
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(6), dp(10), dp(6), dp(10))
+                setOnClickListener {
+                    dialog.dismiss()
+                    val ai = ri.activityInfo
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                            .setComponent(ComponentName(ai.packageName, ai.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure { Toast.makeText(this@HomeActivity, "Couldn't open $label", Toast.LENGTH_LONG).show() }
+                }
+            }
+            cell.addView(ImageView(this).apply { setImageDrawable(runCatching { ri.loadIcon(packageManager) }.getOrNull()) },
+                LinearLayout.LayoutParams(dp(64), dp(64)))
+            cell.addView(TextView(this).apply {
+                text = label; setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
+                maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(dp(130), -2))
+            grid.addView(cell)
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(grid) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        dialog.setContentView(root)
+        dialog.show()
     }
 
     override fun onResume() {
