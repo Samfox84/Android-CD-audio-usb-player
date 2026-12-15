@@ -414,6 +414,15 @@ class ToolkitActivity : Activity() {
         }
         text("Reverse camera: Fiesta Home can show the camera itself when you reverse (hold its screen to change the picture size). " +
             "This switches NWD's reverse app off; 'NWD reverse camera back' undoes it.")
+        text("Camera picture type", color = accent)
+        text("If every picture size is a black-and-white, misaligned mess, the unit's video chip is expecting the wrong " +
+            "kind of camera. NWD hides this setting; it defaults to AHD 720p. An ordinary reversing camera is CVBS - " +
+            "PAL in the UK. Try CVBS PAL first, then put the car in reverse.")
+        row("CVBS PAL (UK)" to { runJob("Camera type") { CameraStd.set(this, 4) } },
+            "CVBS NTSC" to { runJob("Camera type") { CameraStd.set(this, 3) } },
+            "Auto" to { runJob("Camera type") { CameraStd.set(this, 0) } })
+        row("AHD 720p" to { runJob("Camera type") { CameraStd.set(this, 1) } },
+            "Show current type" to { runJob("Camera type") { val c = CameraStd.current(this); Vlog.info("current camera type: ${CameraStd.names.getOrElse(c) { "unknown ($c)" }}") } })
         text("Only one app may use the camera. If two open it at once, the camera locks up ('Too many users' in the log) " +
             "until the unit restarts - so switching over also stops NWD's reverse app, then restart the unit.")
         row("Use Fiesta Home's reverse camera" to { runJob("Reverse camera") {
