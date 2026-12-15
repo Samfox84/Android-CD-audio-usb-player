@@ -139,7 +139,7 @@ class HomeWatcher : AccessibilityService() {
      * go to Fiesta Home. If CarPlay or the radio came back instead, we leave it alone.
      */
     private val wake = object : BroadcastReceiver() {
-        override fun onReceive(c: Context?, i: Intent?) { goHomeSoon() }
+        override fun onReceive(c: Context?, i: Intent?) { goHomeSoon(); Wifi.on(this@HomeWatcher) }
     }
 
     /**
@@ -191,6 +191,7 @@ class HomeWatcher : AccessibilityService() {
             })
         }
         goHomeSoon()
+        Wifi.on(this)
     }
 
     override fun onDestroy() {

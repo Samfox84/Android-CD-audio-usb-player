@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Fiesta Home, rebuilt from scratch to be as light as possible:
          one screen, three buttons (CarPlay, Radio, original launcher via the logo).
@@ -12,6 +13,9 @@
     <!-- Switch WiFi back on: the unit turns it off at every start-up -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Platform key: turn off the airplane mode NWD leaves on after switch-off (it kills WiFi) -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.NETWORK_SETTINGS" tools:ignore="ProtectedPermissions" />
 
     <application
         android:directBootAware="true"
