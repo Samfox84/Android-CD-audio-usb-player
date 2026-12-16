@@ -234,6 +234,15 @@ class ToolkitActivity : Activity() {
         text("Fiesta Home, Fiesta CD and this Toolkit, all to the newest version in one go (needs WiFi). " +
             "This also happens by itself every time the car starts on the home WiFi.")
         row("⟳ Update everything now" to { runJob("Update everything") { AutoUpdate.now(this) } })
+        // Only OPENS NWD's own factory menu (it asks for the code itself). Changes nothing - never automate factory saves.
+        row("⚙ Open factory settings (code 16176699)" to {
+            val pkg = "com.nwd.factory.setting"
+            val ok = listOf("$pkg.LoginActivity", "$pkg.FactorySettingActivity").any { cls ->
+                runCatching { startActivity(android.content.Intent().setClassName(pkg, cls).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
+            }
+            android.util.Log.i("FiestaToolkit", "open factory settings: " + if (ok) "opened" else "couldn't open")
+            if (!ok) android.widget.Toast.makeText(this, "Couldn't open factory settings - use Settings > Factory settings", android.widget.Toast.LENGTH_LONG).show()
+        })
         text("1. Stop the unit draining the battery", color = accent)
         text("It's sleeping instead of switching off (12½ h of sleep measured overnight). In Factory settings enter 16176699, " +
             "find 'Sleep power off' and choose 'Power off after sleeping for 2 hours'. Set 'ACC Delayed Shutdown' to the lowest if it's there.")
