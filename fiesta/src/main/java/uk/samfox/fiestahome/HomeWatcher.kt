@@ -192,9 +192,24 @@ class HomeWatcher : AccessibilityService() {
         }
         goHomeSoon()
         Wifi.on(this)
+        hideCanFloatButton()
+    }
+
+    /**
+     * The car-settings app's floating button (NWD CAN "float menu": sync etc.) isn't used with Fiesta Home.
+     * Switched off by the same setting NWD's own car settings use; done at every start-up so it stays off.
+     */
+    private fun hideCanFloatButton() {
+        for (k in listOf("car_config_can_float_menu_display", "car_config_can_float_menu_visible")) runCatching {
+            if (android.provider.Settings.System.getInt(contentResolver, k, -1) != 0) {
+                android.provider.Settings.System.putInt(contentResolver, k, 0)
+                android.util.Log.i("FiestaBar", "switched off the car-settings floating button ($k)")
+            }
+        }.onFailure { android.util.Log.w("FiestaBar", "couldn't switch off $k: $it") }
     }
 
     override fun onDestroy() {
+        carPlayBar.hide()
         instance = null
         runCatching { unregisterReceiver(reverseRx) }
         runCatching { contentResolver.unregisterContentObserver(reverseObs) }
@@ -226,10 +241,17 @@ class HomeWatcher : AccessibilityService() {
         }
     }
 
+    private val carPlayBar by lazy { CarPlayBar(this) }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg in IGNORE) return
+        // Bottom bar over CarPlay: on while ZLink is showing; off when any real screen of another app
+        // (including Fiesta Home itself or its reverse camera) takes over.
+        val cls = event.className?.toString().orEmpty()
+        if (pkg == CarPlayBar.ZLINK) carPlayBar.show()
+        else if (pkg != packageName || cls.endsWith("Activity")) carPlayBar.hide()
         lastPkg = pkg
         if (pkg == NWD_RADIO && System.currentTimeMillis() < radioAwayUntil) { goHome(); return }
         if (pkg != LAUNCHER) {
