@@ -40,6 +40,11 @@ class HomeWatcher : AccessibilityService() {
          * screen still come up - and pressing CarPlay always opens it.
          */
         @Volatile private var askedAt = 0L
+        /** When a call last started or rang (CarPlay or Bluetooth). Calls always win. */
+        @Volatile private var callAt = 0L
+        private val CALL_ACTIONS = listOf(
+            "com.nwd.ACTION_CARPLAY_CALL_ON",        // sent by the unit's Bluetooth service for a CarPlay call
+            "com.bt.ACTION_BT_INCOMING_CALL", "com.bt.ACTION_BT_OUTGOING_CALL", "com.bt.ACTION_BT_BEGIN_CALL_ONLINE")
         @Volatile private var zlinkSeen = false
         fun carPlayAsked() { askedAt = System.currentTimeMillis(); zlinkSeen = true }
 
@@ -193,9 +198,29 @@ class HomeWatcher : AccessibilityService() {
         }
     }
 
+    /**
+     * Calls always win: the moment a call rings or starts, CarPlay is never held back, and if CarPlay
+     * isn't on screen it's brought up so she can see who's calling and answer. (Not during reverse.)
+     */
+    private val callRx = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            callAt = System.currentTimeMillis()
+            zlinkSeen = true
+            android.util.Log.i("FiestaBar", "call (${i?.action}) - CarPlay allowed and brought to the front")
+            if (inReverse || lastPkg == CarPlayBar.ZLINK) return
+            if (i?.action != "com.nwd.ACTION_CARPLAY_CALL_ON") return // Bluetooth-only calls: the unit's phone screen shows them
+            runCatching {
+                packageManager.getLaunchIntentForPackage(CarPlayBar.ZLINK)?.let {
+                    startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                }
+            }
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        runCatching { registerReceiver(callRx, IntentFilter().apply { CALL_ACTIONS.forEach { addAction(it) } }) }
         runCatching { registerReceiver(reverseRx, IntentFilter("com.android.action.ACTION_BACKCAR_STATE_CHANGE")) }
         runCatching {
             contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor("mcu_backcar_state"), false, reverseObs)
@@ -264,7 +289,8 @@ class HomeWatcher : AccessibilityService() {
         // Bottom bar over CarPlay: on while ZLink is showing; off when any real screen of another app
         // (including Fiesta Home itself or its reverse camera) takes over.
         val cls = event.className?.toString().orEmpty()
-        if (pkg == CarPlayBar.ZLINK && !zlinkSeen && System.currentTimeMillis() - askedAt > 30_000 && !inReverse) {
+        val now = System.currentTimeMillis()
+        if (pkg == CarPlayBar.ZLINK && !zlinkSeen && now - askedAt > 30_000 && now - callAt > 120_000 && !inReverse) {
             zlinkSeen = true
             android.util.Log.i("FiestaBar", "CarPlay connected by itself - keeping it in the background until CarPlay is pressed")
             runCatching {
