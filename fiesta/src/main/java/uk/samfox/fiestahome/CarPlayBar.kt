@@ -6,21 +6,19 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.LinearLayout
-import android.widget.TextClock
 import android.widget.TextView
 
 /**
- * A thin bar along the bottom of the screen while CarPlay (ZLink) is showing: "⌂ Fiesta Home", the date,
- * the time and the outside temperature. Tapping anywhere on it goes back to Fiesta Home.
+ * A small round "⌂" home button floating over CarPlay (ZLink). Tap it to go back to Fiesta Home; drag it
+ * anywhere and it stays there (remembered). A bar along the bottom would cover CarPlay's own buttons, and
+ * CarPlay's picture can't be squeezed up to make room: ZLink sets the CarPlay screen size with the iPhone
+ * once, when it starts, so shrinking the screen afterwards would leave it cut off or stretched.
  * Drawn by the HomeWatcher accessibility service, so it sits on top of ZLink without extra permissions.
  */
 class CarPlayBar(private val ctx: Context) {
@@ -30,12 +28,8 @@ class CarPlayBar(private val ctx: Context) {
     }
 
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private val main = Handler(Looper.getMainLooper())
     private var bar: View? = null
-    private var tempView: TextView? = null
-    private val tick = object : Runnable {
-        override fun run() { tempView?.text = OutsideTemp.text(ctx); main.postDelayed(this, 30_000) }
-    }
+    private val prefs by lazy { Store.prefs(ctx, "homebutton") }
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), ctx.resources.displayMetrics).toInt()
 
@@ -44,45 +38,57 @@ class CarPlayBar(private val ctx: Context) {
     fun show() {
         if (bar != null) return
         runCatching {
-            fun label(size: Float, bold: Boolean = false) = TextView(ctx).apply {
-                setTextColor(Color.WHITE); textSize = size; if (bold) typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(14), 0, dp(14), 0); gravity = Gravity.CENTER_VERTICAL
+            val size = dp(64)
+            val b = TextView(ctx).apply {
+                text = "⌂"; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(Color.argb(170, 0, 0, 0)); setStroke(dp(2), Color.argb(200, 255, 255, 255))
+                }
             }
-            val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.argb(225, 0, 0, 0))
-                setOnClickListener { goHome() }
-            }
-            row.addView(label(20f, true).apply { text = "⌂  Fiesta Home" })
-            row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-            row.addView(TextClock(ctx).apply {
-                format12Hour = "EEE d MMM"; format24Hour = "EEE d MMM"
-                setTextColor(Color.LTGRAY); textSize = 18f; setPadding(dp(14), 0, dp(14), 0)
-            })
-            row.addView(TextClock(ctx).apply {
-                format12Hour = "HH:mm"; format24Hour = "HH:mm"
-                setTextColor(Color.WHITE); textSize = 22f; typeface = Typeface.DEFAULT_BOLD; setPadding(dp(14), 0, dp(14), 0)
-            })
-            tempView = label(20f).apply { text = OutsideTemp.text(ctx) }
-            row.addView(tempView)
-            val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT, dp(46),
+            val dm = ctx.resources.displayMetrics
+            val lp = WindowManager.LayoutParams(size, size,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM }
-            wm.addView(row, lp)
-            bar = row
-            main.post(tick)
-            Log.i(TAG, "CarPlay showing - bottom bar on")
-        }.onFailure { Log.w(TAG, "couldn't show the bar: $it") }
+                PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.TOP or Gravity.START
+                // Default: right-hand edge, just above the bottom
+                x = prefs.getInt("x", dm.widthPixels - size - dp(12))
+                y = prefs.getInt("y", dm.heightPixels - size - dp(90))
+            }
+            // Tap = home; drag = move (and remember where)
+            var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
+            b.setOnTouchListener { _, e ->
+                when (e.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y; moved = false }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dx = e.rawX - downX; val dy = e.rawY - downY
+                        if (moved || Math.abs(dx) > dp(8) || Math.abs(dy) > dp(8)) {
+                            moved = true
+                            lp.x = (startX + dx).toInt().coerceIn(0, dm.widthPixels - size)
+                            lp.y = (startY + dy).toInt().coerceIn(0, dm.heightPixels - size)
+                            runCatching { wm.updateViewLayout(b, lp) }
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        if (moved) prefs.edit().putInt("x", lp.x).putInt("y", lp.y).apply() else goHome()
+                    }
+                }
+                true
+            }
+            wm.addView(b, lp)
+            bar = b
+            Log.i(TAG, "CarPlay showing - home button on")
+            OutsideTemp.text(ctx) // logs the temperature-like settings once, to find the Fiesta's outside temp
+        }.onFailure { Log.w(TAG, "couldn't show the home button: $it") }
     }
 
     fun hide() {
-        main.removeCallbacks(tick)
         val v = bar ?: return
-        bar = null; tempView = null
+        bar = null
         runCatching { wm.removeView(v) }
-        Log.i(TAG, "bottom bar off")
+        Log.i(TAG, "home button off")
     }
 
     private fun goHome() {
