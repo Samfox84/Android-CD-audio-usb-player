@@ -52,8 +52,13 @@ class ReverseActivity : Activity() {
     private lateinit var typeBtn: TextView
     private lateinit var sizeBtn: TextView
     private val bg = java.util.concurrent.Executors.newSingleThreadExecutor()
-    /** Camera types to step through with the "Type" button: PAL (UK) first. */
-    private val typeOrder = intArrayOf(4, 3, 0, 1, 5)
+    /**
+     * Camera types the "Type" button steps through. NTSC first (the 16 Dec drive: PAL gave black-and-white
+     * and misaligned = an NTSC camera; it was never tried because of a crash), then Auto, then every HD
+     * type the chip supports. Left out because they're known not to work with this camera:
+     * 4 = CVBS PAL (black and white, misaligned) and 1 = AHD 720p 25Hz (the unit's default; scrambled).
+     */
+    private val typeOrder = intArrayOf(3, 0, 2, 7, 6, 5, 8, 9, 10)
     private val main = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,9 +99,9 @@ class ReverseActivity : Activity() {
         buttons.addView(sizeBtn, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = 14 })
         box.addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, 20, 20, 0) })
         showType()
-        // First time ever: the unit is on its default type (AHD 720p), which scrambles an ordinary camera.
-        // Switch it to CVBS PAL (the usual UK camera) once, automatically.
-        if (!prefs().contains("std")) setType(4)
+        // Start on CVBS NTSC by itself (once - after that whatever you picked is kept): PAL and the unit's
+        // AHD default both gave a scrambled picture with this camera.
+        if (!prefs().contains("std2")) setType(3)
         setContentView(box)
         showing = this
     }
@@ -143,19 +148,19 @@ class ReverseActivity : Activity() {
     }
 
     private fun showType() {
-        val std = prefs().getInt("std", -1)
+        val std = prefs().getInt("std2", -1)
         typeBtn.text = "Type: " + (if (std >= 0) CameraStd.names.getOrElse(std) { "$std" } else "…") + "  ▸"
     }
 
     private fun nextType() {
-        val now = prefs().getInt("std", 4)
+        val now = prefs().getInt("std2", 3)
         val next = typeOrder[(typeOrder.indexOf(now) + 1).mod(typeOrder.size)]
         setType(next)
     }
 
     /** Tells the video chip which kind of camera it is, then restarts the picture. */
     private fun setType(std: Int) {
-        prefs().edit().putInt("std", std).apply()
+        prefs().edit().putInt("std2", std).apply()
         showType()
         flash("Camera type: ${CameraStd.names.getOrElse(std) { "$std" }} - tap Type for the next")
         // The picture size that goes with each type: PAL = 960x288, NTSC = 960x240
