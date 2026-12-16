@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         applicationId = "uk.samfox.fiestaprobe"
-        minSdk = 21
+        minSdk = 29 // the Fiesta head unit runs Android 10 (API 29); lets the safety check spot real problems
         targetSdk = 28
         versionCode = (findProperty("probeBuild") as String?)?.toIntOrNull() ?: 1
         versionName = "0.2." + ((findProperty("probeBuild") as String?) ?: "0")

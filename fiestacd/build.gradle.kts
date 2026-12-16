@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "uk.samfox.fiestacd"
-        minSdk = 21
+        minSdk = 29 // the Fiesta head unit runs Android 10 (API 29); lets the safety check spot real problems
         // Kept at 28 on purpose: matches the MG4 head unit (Android 9) and avoids newer
         // background/foreground-service restrictions on car units.
         targetSdk = 28
