@@ -68,16 +68,10 @@ object CameraStd {
         val direct = runCatching {
             Class.forName("android.os.Hardware").getMethod("setModeFmt", Int::class.javaPrimitiveType).invoke(null, std)
         }
-        // Then save it in NWD's factory settings so it's kept after restarts. The factory service can throw
-        // (16 Dec log: NullPointerException inside it on the second change, which crashed Fiesta Home), so
-        // every failure here is caught - the picture change above has already happened anyway.
-        val ok = runCatching {
-            withFactory(ctx) { b ->
-                call(b, SEND) { it.writeStringArray(arrayOf(CMD, std.toString())) }.recycle()
-                call(b, SAVE) {}.recycle()
-                true
-            } == true
-        }.getOrElse { Log.w(TAG, "factory settings didn't save it: $it"); false }
+        // NEVER call NWD's factory "save" (16 Dec: it rewrote ALL the unit's factory settings with blank
+        // values - sleep/power-off, low-voltage protection and more - because its service starts empty
+        // when another app wakes it). The type is applied to the chip directly instead, every time.
+        val ok = false
         if (ok) Log.i(TAG, "saved in the unit's factory settings (kept after restarts)") else Log.w(TAG, "not saved - it may reset after a restart")
         if (direct.isSuccess) Log.i(TAG, "applied to the camera input now") else Log.i(TAG, "direct apply: ${direct.exceptionOrNull()}")
         return ok || direct.isSuccess

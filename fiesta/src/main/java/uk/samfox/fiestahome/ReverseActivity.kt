@@ -121,6 +121,11 @@ class ReverseActivity : Activity() {
     private fun startCamera() {
         val st = surface ?: return
         stopCamera()
+        // The chosen camera type is applied straight to the video chip before every opening (nothing saved
+        // in NWD's factory settings any more)
+        prefs().getInt("std2", -1).takeIf { it >= 0 }?.let { std ->
+            runCatching { Class.forName("android.os.Hardware").getMethod("setModeFmt", Int::class.javaPrimitiveType).invoke(null, std) }
+        }
         val id = prefs().getInt("camera", 0)
         val r = runCatching {
             val c = Camera.open(id)
