@@ -48,6 +48,7 @@ class HomeWatcher : AccessibilityService() {
             "com.nwd.ACTION_CARPLAY_CALL_ON",        // sent by the unit's Bluetooth service for a CarPlay call
             "com.bt.ACTION_BT_INCOMING_CALL", "com.bt.ACTION_BT_OUTGOING_CALL", "com.bt.ACTION_BT_BEGIN_CALL_ONLINE")
         @Volatile private var zlinkSeen = false
+        @Volatile private var lastPopToast = 0L
         fun carPlayAsked() { askedAt = System.currentTimeMillis(); zlinkSeen = true }
 
         /**
@@ -305,15 +306,21 @@ class HomeWatcher : AccessibilityService() {
         // (including Fiesta Home itself or its reverse camera) takes over.
         val cls = event.className?.toString().orEmpty()
         val now = System.currentTimeMillis()
+        // CarPlay only when asked - EVERY time, not just the first time per drive (16 Dec: ZLink kept popping up
+        // over the home screen while it retried the phone). zlinkSeen now means "she is using CarPlay": set when
+        // she presses CarPlay, cleared as soon as she leaves it for anything else.
         if (pkg == CarPlayBar.ZLINK && !zlinkSeen && now - askedAt > 30_000 && now - callAt > 120_000 && !inReverse) {
-            zlinkSeen = true
-            android.util.Log.i("FiestaBar", "CarPlay connected by itself - keeping it in the background until CarPlay is pressed")
+            android.util.Log.i("FiestaBar", "CarPlay popped up by itself - sending it back until CarPlay is pressed")
             runCatching {
                 startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-                android.widget.Toast.makeText(this, "CarPlay is connected - tap CarPlay to open it", android.widget.Toast.LENGTH_LONG).show()
+                if (now - lastPopToast > 120_000) {
+                    lastPopToast = now
+                    android.widget.Toast.makeText(this, "CarPlay is ready - tap CarPlay to open it", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
             return
         }
+        if (pkg != CarPlayBar.ZLINK && cls.endsWith("Activity") && now - askedAt > 5_000 && now - callAt > 120_000) zlinkSeen = false
         if (pkg == CarPlayBar.ZLINK) { zlinkSeen = true; carPlayBar.show() }
         else if (pkg != packageName || cls.endsWith("Activity")) carPlayBar.hide()
         lastPkg = pkg
