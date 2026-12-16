@@ -76,19 +76,13 @@ object Wifi {
         watch(c)
         if (carPlayNeedsHotspot(c) && !homeWindow(c)) { Log.i(TAG, "CarPlay hotspot is on - leaving WiFi alone so CarPlay keeps working"); return }
         if (carPlayNeedsHotspot(c)) Log.i(TAG, "start-up home window: home WiFi first for a moment (logs + updates), then CarPlay")
-        // Airplane mode left on from switch-off: turn it off (Fiesta Home has the platform key for this)
+        // NEVER touch airplane mode. NWD turns it ON as the unit goes to sleep and OFF again when it wakes.
+        // 16 Dec: this app turned it off at 09:13 while the unit was going to sleep, so the WiFi chip stayed
+        // powered through 4½ hours of sleep, jammed, and on waking flooded the system with errors
+        // (aicwf_sdio irq ret=-110) - the whole unit crawled until it was reset. If airplane mode is on,
+        // the unit is sleeping or about to: leave everything alone.
         val airplane = runCatching { Settings.Global.getInt(c.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1 }.getOrDefault(false)
-        if (airplane) {
-            Log.i(TAG, "airplane mode was still on from switch-off - turning it off")
-            val r = runCatching {
-                val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE)
-                cm.javaClass.getMethod("setAirplaneMode", Boolean::class.javaPrimitiveType).invoke(cm, false)
-            }
-            if (r.isFailure) runCatching {
-                Settings.Global.putInt(c.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0)
-                c.sendBroadcast(Intent(Intent.ACTION_AIRPLANE_MODE_CHANGED).putExtra("state", false))
-            }.onFailure { Log.w(TAG, "couldn't turn airplane mode off: $it") }
-        }
+        if (airplane) { Log.i(TAG, "airplane mode on (unit sleeping or about to) - leaving WiFi alone"); return }
         runCatching {
             val wm = c.getSystemService(Context.WIFI_SERVICE) as WifiManager
             if (!wm.isWifiEnabled) {
