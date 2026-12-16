@@ -192,7 +192,6 @@ class HomeWatcher : AccessibilityService() {
         }
         goHomeSoon()
         Wifi.on(this)
-        hideCanFloatButton()
     }
 
     /**

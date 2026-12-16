@@ -76,7 +76,7 @@ class ReverseActivity : Activity() {
             override fun surfaceDestroyed(h: SurfaceHolder) { stopCamera(); surface = null }
         })
         box.addView(tv, FrameLayout.LayoutParams(-1, -1))
-        box.addView(GuideLines(this), FrameLayout.LayoutParams(-1, -1))
+        // No guide lines of our own: the camera draws its own (16 Dec photo showed both, doubled up)
         label = TextView(this).apply {
             setTextColor(Color.YELLOW); textSize = 18f; setPadding(16, 10, 16, 10); setBackgroundColor(Color.argb(120, 0, 0, 0))
             visibility = View.GONE

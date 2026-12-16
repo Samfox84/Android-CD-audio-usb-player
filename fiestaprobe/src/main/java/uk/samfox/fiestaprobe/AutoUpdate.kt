@@ -31,10 +31,12 @@ object AutoUpdate {
     @Volatile private var lastCheck = 0L
     @Volatile private var busy = false
 
-    private data class App(val prefix: String, val pkg: String, val label: String)
+    private data class App(val prefix: String, val pkg: String, val label: String, val installIfMissing: Boolean = false)
     private val apps = listOf(
         App("fiesta-home-v", "uk.samfox.fiestahome", "Fiesta Home"),
         App("fiesta-cd-v", "uk.samfox.fiestacd", "Fiesta CD"),
+        // Invisible helper that keeps NWD's car settings (start-up app, floating button, sensor picture)
+        App("fiesta-helper-v", "uk.samfox.fiestahelper", "Fiesta Helper", installIfMissing = true),
     )
 
     /** The "Update everything now" button: check and install straight away, even if music is playing. */
@@ -128,7 +130,7 @@ object AutoUpdate {
             val (n, url) = rel[a.prefix] ?: continue
             val have = build(ctx, a.pkg)
             if (have >= 0 && n <= have) { say(manual, "${a.label} is up to date (build $have)"); continue }
-            if (have < 0 && !manual) continue // not installed: only the button installs it
+            if (have < 0 && !manual && !a.installIfMissing) continue // not installed: only the button installs it
             if (reversing(ctx)) { Log.i(TAG, "in reverse - updates wait"); lastCheck = 0; return }
             if (!manual && a.pkg == "uk.samfox.fiestacd" && musicPlaying(ctx)) { Log.i(TAG, "${a.label} update waiting - music is playing"); lastCheck = System.currentTimeMillis() - EVERY + 120_000; continue }
             val top = topClass(ctx)
@@ -138,6 +140,7 @@ object AutoUpdate {
             Log.i(TAG, "${a.label} now build ${build(ctx, a.pkg)}")
             reopen(ctx, top, a.pkg)
         }
+        pokeHelper(ctx)
         // The Toolkit itself last: installing it ends this process; it starts again from MY_PACKAGE_REPLACED
         val (tn, turl) = rel["fiesta-toolkit-v"] ?: return
         if (tn <= Updater.myBuild(ctx)) { say(manual, "Toolkit is up to date (build ${Updater.myBuild(ctx)})"); return }
@@ -148,6 +151,11 @@ object AutoUpdate {
             say(manual, "updating the Toolkit: build ${Updater.myBuild(ctx)} -> $tn (it closes and reopens itself)")
             Updater.downloadAndInstall(ctx, turl, "Toolkit (auto-update)")
         }
+    }
+
+    /** Asks Fiesta Helper to re-apply the car settings now. */
+    fun pokeHelper(ctx: Context) = runCatching {
+        ctx.sendBroadcast(Intent("uk.samfox.fiestahelper.APPLY").setPackage("uk.samfox.fiestahelper"))
     }
 
     /** After the Toolkit has updated itself: open it again if it was on screen. */
