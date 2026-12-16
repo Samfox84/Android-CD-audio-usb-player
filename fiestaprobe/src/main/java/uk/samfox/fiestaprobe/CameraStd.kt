@@ -62,15 +62,20 @@ object CameraStd {
 
     fun set(ctx: Context, std: Int) {
         Vlog.step("Camera type -> ${names.getOrElse(std) { "$std" }}")
-        val ok = withFactory(ctx) { b ->
-            call(b, SEND) { it.writeStringArray(arrayOf(CMD, std.toString())) }.recycle()
-            call(b, SAVE) {}.recycle()
-            true
-        } == true
-        // Apply straight to the video chip too (works even if the factory service didn't)
+        // Straight to the video chip first: quick and reliable (16 Dec log: this works from our apps)
         val direct = runCatching {
             Class.forName("android.os.Hardware").getMethod("setModeFmt", Int::class.javaPrimitiveType).invoke(null, std)
         }
+        // Then save it in NWD's factory settings so it's kept after restarts. The factory service can throw
+        // (16 Dec log: NullPointerException inside it on the second change, which crashed Fiesta Home), so
+        // every failure here is caught - the picture change above has already happened anyway.
+        val ok = runCatching {
+            withFactory(ctx) { b ->
+                call(b, SEND) { it.writeStringArray(arrayOf(CMD, std.toString())) }.recycle()
+                call(b, SAVE) {}.recycle()
+                true
+            } == true
+        }.getOrElse { Vlog.warn("factory settings didn't save it: $it"); false }
         if (ok) Vlog.ok("saved in the unit's factory settings (kept after restarts)") else Vlog.warn("not saved - it may reset after a restart")
         if (direct.isSuccess) Vlog.ok("applied to the camera input now") else Vlog.info("direct apply: ${Vlog.why(direct.exceptionOrNull()!!)}")
         Vlog.info("now put the car in reverse (or use the camera test) to check the picture")

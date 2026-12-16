@@ -158,8 +158,15 @@ class ReverseActivity : Activity() {
         prefs().edit().putInt("std", std).apply()
         showType()
         flash("Camera type: ${CameraStd.names.getOrElse(std) { "$std" }} - tap Type for the next")
+        // The picture size that goes with each type: PAL = 960x288, NTSC = 960x240
+        when (std) {
+            4 -> prefs().edit().putString("size2", "960x288").apply()
+            3 -> prefs().edit().putString("size2", "960x240").apply()
+            1, 2, 6, 7 -> prefs().edit().putString("size2", "1280x720").apply()
+            5, 8, 9, 10 -> prefs().edit().putString("size2", "1920x1080").apply()
+        }
         bg.execute {
-            val ok = CameraStd.set(this, std)
+            val ok = runCatching { CameraStd.set(this, std) }.getOrDefault(false)
             main.post {
                 if (!ok) flash("Couldn't change the camera type")
                 stopCamera(); main.postDelayed({ startCamera() }, 700)
