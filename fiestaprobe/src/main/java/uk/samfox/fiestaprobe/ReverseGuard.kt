@@ -24,7 +24,15 @@ object ReverseGuard {
     private fun reversing(c: Context) =
         runCatching { Settings.System.getInt(c.contentResolver, "mcu_backcar_state", 0) == 1 }.getOrDefault(false)
 
-    private fun top(c: Context) = runCatching { Settings.System.getString(c.contentResolver, "key_top_cls") }.getOrNull().orEmpty()
+    private fun top(c: Context): String {
+        @Suppress("DEPRECATION")
+        val real = runCatching {
+            (c.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getRunningTasks(1)
+                .firstOrNull()?.topActivity?.className
+        }.getOrNull().orEmpty()
+        val nwd = runCatching { Settings.System.getString(c.contentResolver, "key_top_cls") }.getOrNull().orEmpty()
+        return "$real|$nwd"
+    }
 
     fun start(ctx: Context) {
         if (registered) return
@@ -43,7 +51,7 @@ object ReverseGuard {
     private fun check(c: Context) {
         if (!reversing(c)) return
         val t = top(c)
-        if (t.contains("ReverseActivity") || t.startsWith(NWD_BACKCAR)) return
+        if (t.contains("ReverseActivity") || t.contains(NWD_BACKCAR)) return
         Log.w(TAG, "in reverse but no camera screen showing (top: $t) - switching NWD's reverse camera back on")
         Thread {
             runCatching {

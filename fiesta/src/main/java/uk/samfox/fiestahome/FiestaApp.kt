@@ -54,7 +54,11 @@ class FiestaApp : Application() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             runCatching { record(thread, e) }
-            previous?.uncaughtException(thread, e)
+            // Fail-safe: an error in a background job (logos, WiFi, camera-type change...) is recorded but
+            // does NOT close Fiesta Home - otherwise the home screen and the reverse camera go with it.
+            // Only an error on the screen's own (main) thread is passed on, because the screen can't carry on.
+            if (thread === android.os.Looper.getMainLooper().thread) previous?.uncaughtException(thread, e)
+            else android.util.Log.e("FiestaSafe", "kept running after an error in ${thread.name}", e)
         }
         grantCamera(this)
     }

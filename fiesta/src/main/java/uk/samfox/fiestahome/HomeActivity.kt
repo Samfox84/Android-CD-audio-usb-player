@@ -260,7 +260,8 @@ class HomeActivity : Activity() {
     private fun onStation(text: String) {
         station.text = text
         nowName?.text = text
-        val fav = Stations.load(this).firstOrNull { radio.currentFm != null && Math.abs(it.mhz - radio.currentFm!!) < 0.05 }
+        val fm = radio.currentFm
+        val fav = Stations.load(this).firstOrNull { fm != null && Math.abs(it.mhz - fm) < 0.05 }
         val bmp = fav?.let { Logos.cached(this, it.name) }
         nowLogo?.setImageBitmap(bmp)
         homeLogo?.let { it.setImageBitmap(bmp); it.visibility = if (bmp != null) View.VISIBLE else View.GONE }
@@ -321,7 +322,8 @@ class HomeActivity : Activity() {
             grid.removeAllViews()
             val w = (resources.displayMetrics.widthPixels - dp(40)) / 5 - dp(12)
             fun tile(st: Stations.Station?, onTap: () -> Unit, onHold: (() -> Unit)?): View {
-                val playing = st != null && radio.currentFm != null && Math.abs(st.mhz - radio.currentFm!!) < 0.05
+                val fm = radio.currentFm
+                val playing = st != null && fm != null && Math.abs(st.mhz - fm) < 0.05
                 val t = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                     background = GradientDrawable().apply {

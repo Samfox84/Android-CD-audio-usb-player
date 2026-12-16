@@ -119,6 +119,7 @@ class CdPlayerService : Service() {
             })
         }
 
+        installSafety()
         Thread { Rivals.stop(this) }.start()
         startPolling()
         startWriter()
@@ -206,6 +207,18 @@ class CdPlayerService : Service() {
         CdState.lowPower = false
         Log.i(TAG, "power check: drive reading properly again - power OK")
         CdState.changed()
+    }
+
+    /**
+     * Fail-safe: an unexpected error in one of the drive/reader/writer threads is logged and that thread
+     * ends, instead of Android closing the whole CD player. The drive check loop restarts reading.
+     */
+    private fun installSafety() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            if (t === android.os.Looper.getMainLooper().thread) previous?.uncaughtException(t, e)
+            else Log.e(TAG, "kept running after an error in ${t.name}", e)
+        }
     }
 
     private fun findDriveDevice(): UsbDevice? =
