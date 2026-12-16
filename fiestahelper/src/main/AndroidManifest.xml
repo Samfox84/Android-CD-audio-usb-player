@@ -5,12 +5,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
-    <!-- Only apps signed with the same key (the Toolkit, Fiesta Home) may ask it to re-apply -->
-    <permission android:name="uk.samfox.fiestahelper.APPLY_PERMISSION" android:protectionLevel="signature" />
 
     <application android:label="Fiesta Helper" android:allowBackup="false">
-        <receiver android:name=".ApplyReceiver" android:exported="true"
-            android:permission="uk.samfox.fiestahelper.APPLY_PERMISSION">
+        <!-- No permission on purpose: an app installed before this permission existed (the Toolkit) is never
+             granted it, and Android refused the Toolkit's request (16 Dec log). It only re-applies settings. -->
+        <receiver android:name=".ApplyReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="uk.samfox.fiestahelper.APPLY" />
             </intent-filter>
