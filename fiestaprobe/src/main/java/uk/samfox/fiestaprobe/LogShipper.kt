@@ -55,6 +55,9 @@ class LogShipper : Service() {
         super.onCreate()
         startForeground(41, note())
         ReverseGuard.start(this) // reverse camera safety net (independent of Fiesta Home)
+        // Every start-up: ask Fiesta Helper to put the car settings back (after NWD's own start-up)
+        android.os.Handler(mainLooper).postDelayed({ AutoUpdate.pokeHelper(this) }, 10_000)
+        android.os.Handler(mainLooper).postDelayed({ AutoUpdate.pokeHelper(this) }, 40_000)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

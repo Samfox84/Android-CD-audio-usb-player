@@ -155,7 +155,10 @@ object AutoUpdate {
 
     /** Asks Fiesta Helper to re-apply the car settings now. */
     fun pokeHelper(ctx: Context) = runCatching {
-        ctx.sendBroadcast(Intent("uk.samfox.fiestahelper.APPLY").setPackage("uk.samfox.fiestahelper"))
+        // FLAG_INCLUDE_STOPPED_PACKAGES: the helper has no screen, so Android keeps it in "never opened"
+        // (stopped) state after install and wouldn't deliver anything to it - this wakes it.
+        ctx.sendBroadcast(Intent("uk.samfox.fiestahelper.APPLY").setPackage("uk.samfox.fiestahelper")
+            .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
     }
 
     /** After the Toolkit has updated itself: open it again if it was on screen. */
