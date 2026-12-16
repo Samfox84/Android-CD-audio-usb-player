@@ -198,6 +198,11 @@ class HomeWatcher : AccessibilityService() {
             }
         } else {
             ReverseActivity.showing?.let { a -> a.runOnUiThread { a.finish() } }
+            // A call during reverse: bring CarPlay back once the camera has gone, so she can see the call.
+            if (System.currentTimeMillis() - callAt < 120_000) runCatching {
+                android.util.Log.i("FiestaCall", "reverse finished during a call - bringing CarPlay back")
+                packageManager.getLaunchIntentForPackage(CarPlayBar.ZLINK)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
         }
     }
 
@@ -306,6 +311,16 @@ class HomeWatcher : AccessibilityService() {
         // (including Fiesta Home itself or its reverse camera) takes over.
         val cls = event.className?.toString().orEmpty()
         val now = System.currentTimeMillis()
+        // Reverse camera ALWAYS wins - nothing covers it, not even CarPlay during a call (16 Dec: ZLink jumped
+        // over the camera while reversing). The call carries on in the background; CarPlay comes back after.
+        if (pkg == CarPlayBar.ZLINK && inReverse && ReverseActivity.inCharge(this)) {
+            android.util.Log.i("FiestaBar", "CarPlay tried to cover the reverse camera - putting the camera back on top")
+            runCatching {
+                startActivity(Intent(this, ReverseActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            }
+            return
+        }
         // CarPlay only when asked - EVERY time, not just the first time per drive (16 Dec: ZLink kept popping up
         // over the home screen while it retried the phone). zlinkSeen now means "she is using CarPlay": set when
         // she presses CarPlay, cleared as soon as she leaves it for anything else.
