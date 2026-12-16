@@ -206,6 +206,7 @@ class HomeWatcher : AccessibilityService() {
         override fun onReceive(c: Context?, i: Intent?) {
             callAt = System.currentTimeMillis()
             zlinkSeen = true
+            Favourites.callSeen(i?.action)
             android.util.Log.i("FiestaBar", "call (${i?.action}) - CarPlay allowed and brought to the front")
             if (inReverse || lastPkg == CarPlayBar.ZLINK) return
             if (i?.action != "com.nwd.ACTION_CARPLAY_CALL_ON") return // Bluetooth-only calls: the unit's phone screen shows them

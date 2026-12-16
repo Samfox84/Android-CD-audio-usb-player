@@ -120,6 +120,7 @@ class CdPlayerService : Service() {
         }
 
         installSafety()
+        CdState.addListener(stateToHome)
         Thread { Rivals.stop(this) }.start()
         startPolling()
         startWriter()
@@ -133,7 +134,7 @@ class CdPlayerService : Service() {
             ACTION_NEXT -> nextTrack()
             ACTION_PREV -> previousTrack()
             ACTION_EJECT -> Thread { eject() }.start()
-            ACTION_RESCAN -> synchronized(lock) { permissionAsked = false; lock.notifyAll() }
+            ACTION_RESCAN -> { synchronized(lock) { permissionAsked = false; lock.notifyAll() }; stateToHome() }
         }
         return START_STICKY
     }
@@ -207,6 +208,26 @@ class CdPlayerService : Service() {
         CdState.lowPower = false
         Log.i(TAG, "power check: drive reading properly again - power OK")
         CdState.changed()
+    }
+
+    /** Sends the player's state to Fiesta Home's CD panel (at most twice a second). */
+    private var lastStateSent = 0L
+    private var lastStateText = ""
+    private val stateToHome: () -> Unit = {
+        val text = CdState.shortText()
+        val now = System.currentTimeMillis()
+        if (text != lastStateText || now - lastStateSent > 500) {
+            lastStateText = text; lastStateSent = now
+            runCatching {
+                sendBroadcast(Intent("uk.samfox.fiestacd.STATE").setPackage("uk.samfox.fiestahome")
+                    .putExtra("text", text)
+                    .putExtra("status", CdState.status.name)
+                    .putExtra("track", CdState.track)
+                    .putExtra("count", CdState.trackCount)
+                    .putExtra("playing", CdState.status == CdState.Status.PLAYING)
+                    .putExtra("lowPower", CdState.lowPower))
+            }
+        }
     }
 
     /**

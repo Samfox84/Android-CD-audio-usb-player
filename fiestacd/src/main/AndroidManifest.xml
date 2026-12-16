@@ -46,6 +46,12 @@
             android:name=".CdPlayerService"
             android:exported="false" />
 
+        <receiver android:name=".RemoteReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="uk.samfox.fiestacd.REMOTE" />
+            </intent-filter>
+        </receiver>
+
         <receiver android:name=".StartupReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

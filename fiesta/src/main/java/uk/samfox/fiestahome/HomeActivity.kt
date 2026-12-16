@@ -88,11 +88,14 @@ class HomeActivity : Activity() {
         }, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
         root.addView(top, LinearLayout.LayoutParams(-1, dp(72)))
 
-        // Two big buttons
+        // CarPlay | Radio over CD | Favourites
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(panel("CarPlay", "carplay"), LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(10) })
-        row.addView(panel("CD", "cd"), LinearLayout.LayoutParams(0, -1, 0.7f).apply { leftMargin = dp(10); rightMargin = dp(10) })
-        row.addView(radioPanel(), LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(10) })
+        row.addView(panel("CarPlay", "carplay"), LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(8) })
+        val middle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        middle.addView(radioPanel(), LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(8) })
+        middle.addView(cdPanel(), LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        row.addView(middle, LinearLayout.LayoutParams(0, -1, 1.15f).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        row.addView(favPanel(), LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(8) })
         root.addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(16) })
 
         // Shown only while the home-button fix is off
@@ -184,12 +187,15 @@ class HomeActivity : Activity() {
         Logos.fetchMissing(this, Stations.load(this).map { it.name }) { runOnUiThread { onStation(station.text.toString()) } }
         fixHint.visibility = if (HomeWatcher.isOn(this)) View.GONE else View.VISIBLE
         radio.start()
+        runCatching { registerReceiver(cdStateRx, android.content.IntentFilter("uk.samfox.fiestacd.STATE")) }
+        cdCommand("state")
         // Give the screen a moment to draw, then lift the black cover (if the home-button fix put one up)
         window.decorView.postDelayed({ HomeWatcher.shown() }, 150)
     }
 
     override fun onPause() {
         radio.stop()
+        runCatching { unregisterReceiver(cdStateRx) }
         super.onPause()
     }
 
@@ -223,20 +229,135 @@ class HomeActivity : Activity() {
             setOnLongClickListener { choose("radio", "Radio"); true }
         }
         box.addView(TextView(this).apply {
-            text = "Radio"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 46f; typeface = Typeface.DEFAULT_BOLD
+            text = "Radio"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 30f; typeface = Typeface.DEFAULT_BOLD
         })
         homeLogo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; visibility = View.GONE }
-        box.addView(homeLogo, LinearLayout.LayoutParams(-1, dp(70)).apply { setMargins(dp(20), dp(4), dp(20), 0) })
+        box.addView(homeLogo, LinearLayout.LayoutParams(-1, dp(46)).apply { setMargins(dp(20), dp(2), dp(20), 0) })
         station = TextView(this).apply {
-            text = ""; gravity = Gravity.CENTER; setTextColor(Color.rgb(150, 200, 255)); textSize = 22f
-            setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(12), dp(4), dp(12), dp(8))
+            text = ""; gravity = Gravity.CENTER; setTextColor(Color.rgb(150, 200, 255)); textSize = 19f
+            setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(12), dp(2), dp(12), dp(4))
         }
         box.addView(station, LinearLayout.LayoutParams(-1, -2))
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        buttons.addView(arrow("◀", false), LinearLayout.LayoutParams(dp(110), dp(70)).apply { rightMargin = dp(24) })
-        buttons.addView(arrow("▶", true), LinearLayout.LayoutParams(dp(110), dp(70)))
+        buttons.addView(arrow("◀", false), LinearLayout.LayoutParams(dp(96), dp(54)).apply { rightMargin = dp(20) })
+        buttons.addView(arrow("▶", true), LinearLayout.LayoutParams(dp(96), dp(54)))
         box.addView(buttons, LinearLayout.LayoutParams(-1, -2))
         return box
+    }
+
+    // ------------------------------------------------------------------ CD panel
+    private lateinit var cdStatus: TextView
+    private lateinit var cdPlay: TextView
+
+    /** CD panel: tap it to open Fiesta CD; ⏮ ⏯ ⏭ ⏏ control the player without leaving the home screen. */
+    private fun cdPanel(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(Color.rgb(28, 32, 40)); cornerRadius = dp(20).toFloat(); setStroke(dp(2), Color.rgb(60, 70, 86)) }
+            isClickable = true
+            setOnClickListener { open("cd") }
+            setOnLongClickListener { choose("cd", "CD"); true }
+        }
+        box.addView(TextView(this).apply { text = "CD"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 30f; typeface = Typeface.DEFAULT_BOLD })
+        cdStatus = TextView(this).apply {
+            text = ""; gravity = Gravity.CENTER; setTextColor(Color.rgb(150, 200, 255)); textSize = 19f
+            setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(12), dp(2), dp(12), dp(6))
+        }
+        box.addView(cdStatus, LinearLayout.LayoutParams(-1, -2))
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun b(label: String, cmd: String) = TextView(this).apply {
+            text = label; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 26f
+            background = GradientDrawable().apply { setColor(Color.rgb(44, 52, 66)); cornerRadius = dp(14).toFloat() }
+            isClickable = true
+            setOnClickListener { cdCommand(cmd) }
+        }
+        cdPlay = b("⏯", "toggle")
+        for (v in listOf(b("⏮", "prev"), cdPlay, b("⏭", "next"), b("⏏", "eject")))
+            buttons.addView(v, LinearLayout.LayoutParams(dp(62), dp(54)).apply { setMargins(dp(5), 0, dp(5), 0) })
+        box.addView(buttons, LinearLayout.LayoutParams(-1, -2))
+        return box
+    }
+
+    private fun cdCommand(cmd: String) {
+        android.util.Log.i("FiestaCdPanel", "button: $cmd")
+        runCatching {
+            sendBroadcast(Intent("uk.samfox.fiestacd.REMOTE").setComponent(ComponentName("uk.samfox.fiestacd", "uk.samfox.fiestacd.RemoteReceiver"))
+                .putExtra("cmd", cmd).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
+        }.onFailure { android.util.Log.w("FiestaCdPanel", "couldn't reach Fiesta CD: $it") }
+    }
+
+    private val cdStateRx = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context?, i: Intent?) {
+            i ?: return
+            cdStatus.text = i.getStringExtra("text").orEmpty()
+            cdPlay.text = if (i.getBooleanExtra("playing", false)) "⏸" else "▶"
+        }
+    }
+
+    // ------------------------------------------------------------------ Favourite contacts
+    private lateinit var favList: LinearLayout
+
+    /** Favourites: tap a name to call through CarPlay; hold to change or remove; "+ Add" for a new one. */
+    private fun favPanel(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply { setColor(Color.rgb(28, 32, 40)); cornerRadius = dp(20).toFloat(); setStroke(dp(2), Color.rgb(60, 70, 86)) }
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        box.addView(TextView(this).apply { text = "★  Call"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 24f; typeface = Typeface.DEFAULT_BOLD },
+            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        favList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(favList, LinearLayout.LayoutParams(-1, 0, 1f))
+        refreshFavs()
+        return box
+    }
+
+    private fun refreshFavs() {
+        favList.removeAllViews()
+        val list = Favourites.load(this)
+        for ((i, f) in list.withIndex()) {
+            favList.addView(TextView(this).apply {
+                text = f.name; setTextColor(Color.WHITE); textSize = 22f; gravity = Gravity.CENTER_VERTICAL
+                setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(16), 0, dp(10), 0)
+                background = GradientDrawable().apply { setColor(Color.rgb(40, 70, 52)); cornerRadius = dp(12).toFloat() }
+                isClickable = true
+                setOnClickListener { Favourites.call(this@HomeActivity, f) }
+                setOnLongClickListener { editFav(i); true }
+            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(0, dp(3), 0, dp(3)) })
+        }
+        if (list.size < Favourites.MAX) favList.addView(TextView(this).apply {
+            text = "+ Add"; setTextColor(Color.LTGRAY); textSize = 20f; gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(Color.rgb(44, 52, 66)); cornerRadius = dp(12).toFloat() }
+            isClickable = true
+            setOnClickListener { editFav(-1) }
+        }, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(0, dp(3), 0, dp(3)) })
+        // keep rows a sensible size when there are only a few
+        for (k in favList.childCount until Favourites.MAX) favList.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    /** Add (index -1) or change / remove a favourite. */
+    private fun editFav(index: Int) {
+        val list = Favourites.load(this).toMutableList()
+        val cur = list.getOrNull(index)
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0) }
+        val name = android.widget.EditText(this).apply { hint = "Name"; setText(cur?.name ?: ""); textSize = 22f; setSingleLine() }
+        val number = android.widget.EditText(this).apply {
+            hint = "Phone number"; setText(cur?.number ?: ""); textSize = 22f; setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+        }
+        form.addView(name); form.addView(number)
+        val d = AlertDialog.Builder(this)
+            .setTitle(if (cur == null) "Add a favourite" else "Change ${cur.name}")
+            .setView(form)
+            .setPositiveButton("Save") { _, _ ->
+                val n = name.text.toString().trim(); val num = Favourites.clean(number.text.toString())
+                if (n.isEmpty() || num.length < 3) { Toast.makeText(this, "Needs a name and a number", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                if (cur == null) list.add(Fav(n, num)) else list[index] = Fav(n, num)
+                Favourites.save(this, list); refreshFavs()
+            }
+            .setNegativeButton("Cancel", null)
+        if (cur != null) d.setNeutralButton("Remove") { _, _ -> list.removeAt(index); Favourites.save(this, list); refreshFavs() }
+        d.show()
     }
 
     /** ◀ / ▶: next favourite (and make the radio the sound). Hold: tune down / up. */
