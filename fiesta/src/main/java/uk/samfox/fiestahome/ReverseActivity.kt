@@ -97,6 +97,15 @@ class ReverseActivity : Activity() {
         sizeBtn = btn().apply { setOnClickListener { nextSize() } }
         buttons.addView(typeBtn)
         buttons.addView(sizeBtn, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = 14 })
+        flipBtn = btn().apply {
+            fun label() { text = if (prefs().getBoolean("flip180", true)) "Flip: upside down ▸" else "Flip: normal ▸" }
+            label()
+            setOnClickListener {
+                prefs().edit().putBoolean("flip180", !prefs().getBoolean("flip180", true)).apply()
+                label(); startCamera()
+            }
+        }
+        buttons.addView(flipBtn, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = 14 })
         box.addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, 20, 20, 0) })
         showType()
         // Start on CVBS NTSC by itself (once - after that whatever you picked is kept): PAL and the unit's
@@ -118,6 +127,8 @@ class ReverseActivity : Activity() {
     /** Tries to open the camera, retrying for a few seconds if NWD's reverse app still has it. */
     private var tries = 0
 
+    private lateinit var flipBtn: TextView
+
     private fun startCamera() {
         val st = surface ?: return
         stopCamera()
@@ -138,6 +149,11 @@ class ReverseActivity : Activity() {
             if (want != null && want in sizes) runCatching {
                 val p = c.parameters; p.setPreviewSize(want.first, want.second); c.parameters = p
             }
+            // Camera mounted upside down (16 Dec): turn the picture 180°. On by default; the "Flip" button
+            // on the reverse screen switches it off again if the camera is ever mounted the right way up.
+            val flip = prefs().getBoolean("flip180", true)
+            val turned = runCatching { c.setDisplayOrientation(if (flip) 180 else 0) }
+            Log.i(TAG, "picture turned ${if (flip) 180 else 0}° - " + if (turned.isSuccess) "ok" else "refused: ${turned.exceptionOrNull()}")
             c.setPreviewDisplay(st)
             c.startPreview()
             cam = c
