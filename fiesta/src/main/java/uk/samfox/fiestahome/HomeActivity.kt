@@ -376,6 +376,7 @@ class HomeActivity : Activity() {
     /** Opens the app chosen for [slot]. The original launcher is opened through its home screen. */
     private fun open(slot: String) {
         val pkg = prefs.getString("pkg_$slot", null) ?: defaults[slot] ?: return
+        if (pkg == CarPlayBar.ZLINK) HomeWatcher.carPlayAsked() // she asked for CarPlay: let it show
         val intent = if (slot == "settings")
             homeIntentFor(pkg)?.apply { if (pkg == defaults["settings"]) putExtra("show_app_in_launcher_start", true) }
         else packageManager.getLaunchIntentForPackage(pkg)

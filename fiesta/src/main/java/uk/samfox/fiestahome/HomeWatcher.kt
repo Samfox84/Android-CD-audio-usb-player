@@ -32,6 +32,18 @@ class HomeWatcher : AccessibilityService() {
         const val LAUNCHER = "com.android.launcher"
 
         /**
+         * CarPlay only when asked. ZLink connects to the iPhone by itself in the background (over
+         * Bluetooth + WiFi) and, when it does, jumps to the front - minutes into a drive, over the radio.
+         * So the first time ZLink comes to the front after each start-up WITHOUT the CarPlay button having
+         * just been pressed, it's sent back behind Fiesta Home (CarPlay stays connected in the background,
+         * ready). After that it is never blocked again that drive - so later things like an incoming call
+         * screen still come up - and pressing CarPlay always opens it.
+         */
+        @Volatile private var askedAt = 0L
+        @Volatile private var zlinkSeen = false
+        fun carPlayAsked() { askedAt = System.currentTimeMillis(); zlinkSeen = true }
+
+        /**
          * Fiesta Home's Settings button (and the launcher's own all-apps requests, which we pass back to it)
          * open the original launcher on purpose. For the next few seconds it's allowed to appear; once it has,
          * it stays allowed until you go to another app.
@@ -139,7 +151,10 @@ class HomeWatcher : AccessibilityService() {
      * go to Fiesta Home. If CarPlay or the radio came back instead, we leave it alone.
      */
     private val wake = object : BroadcastReceiver() {
-        override fun onReceive(c: Context?, i: Intent?) { goHomeSoon(); Wifi.on(this@HomeWatcher) }
+        override fun onReceive(c: Context?, i: Intent?) {
+            if (i?.action == Intent.ACTION_SCREEN_ON) zlinkSeen = false // new drive: CarPlay only when asked again
+            goHomeSoon(); Wifi.on(this@HomeWatcher)
+        }
     }
 
     /**
@@ -249,7 +264,16 @@ class HomeWatcher : AccessibilityService() {
         // Bottom bar over CarPlay: on while ZLink is showing; off when any real screen of another app
         // (including Fiesta Home itself or its reverse camera) takes over.
         val cls = event.className?.toString().orEmpty()
-        if (pkg == CarPlayBar.ZLINK) carPlayBar.show()
+        if (pkg == CarPlayBar.ZLINK && !zlinkSeen && System.currentTimeMillis() - askedAt > 30_000 && !inReverse) {
+            zlinkSeen = true
+            android.util.Log.i("FiestaBar", "CarPlay connected by itself - keeping it in the background until CarPlay is pressed")
+            runCatching {
+                startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                android.widget.Toast.makeText(this, "CarPlay is connected - tap CarPlay to open it", android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (pkg == CarPlayBar.ZLINK) { zlinkSeen = true; carPlayBar.show() }
         else if (pkg != packageName || cls.endsWith("Activity")) carPlayBar.hide()
         lastPkg = pkg
         if (pkg == NWD_RADIO && System.currentTimeMillis() < radioAwayUntil) { goHome(); return }
