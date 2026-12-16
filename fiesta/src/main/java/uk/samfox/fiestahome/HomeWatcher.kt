@@ -40,6 +40,8 @@ class HomeWatcher : AccessibilityService() {
          * screen still come up - and pressing CarPlay always opens it.
          */
         @Volatile private var askedAt = 0L
+        /** Phone link from the unit's Bluetooth service: true/false once known, null until the first report. */
+        @Volatile var phoneConnected: Boolean? = null
         /** When a call last started or rang (CarPlay or Bluetooth). Calls always win. */
         @Volatile private var callAt = 0L
         private val CALL_ACTIONS = listOf(
@@ -218,9 +220,21 @@ class HomeWatcher : AccessibilityService() {
         }
     }
 
+    /** The unit's Bluetooth service reports her phone connecting / disconnecting (event 1 / 0). */
+    private val phoneRx = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            val ev = i?.getIntExtra("extra_bt_connection_event", -1) ?: return
+            if (ev == 1 || ev == 0) {
+                phoneConnected = ev == 1
+                android.util.Log.i("FiestaCall", "phone ${if (ev == 1) "connected" else "disconnected"} (Bluetooth)")
+            }
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        runCatching { registerReceiver(phoneRx, IntentFilter("com.bt.ACTION_BT_CONNECTION_CHANGE")) }
         runCatching { registerReceiver(callRx, IntentFilter().apply { CALL_ACTIONS.forEach { addAction(it) } }) }
         runCatching { registerReceiver(reverseRx, IntentFilter("com.android.action.ACTION_BACKCAR_STATE_CHANGE")) }
         runCatching {

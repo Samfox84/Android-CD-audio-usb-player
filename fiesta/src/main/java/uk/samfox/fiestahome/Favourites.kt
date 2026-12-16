@@ -55,7 +55,14 @@ object Favourites {
     fun call(c: Context, f: Fav) {
         val app = c.applicationContext
         val number = clean(f.number)
-        Log.i(TAG, "tap: ${f.name} ${masked(number)} - bringing CarPlay up, then dialling")
+        // Her phone not connected yet: don't open anything or dial - just say so. Nothing is queued,
+        // so a call can never start by itself later.
+        if (HomeWatcher.phoneConnected == false) {
+            Log.i(TAG, "tap: ${f.name} ${masked(number)} - phone not connected, nothing dialled")
+            runCatching { Toast.makeText(app, "Your phone isn't connected yet - try again in a moment", Toast.LENGTH_LONG).show() }
+            return
+        }
+        Log.i(TAG, "tap: ${f.name} ${masked(number)} (phone link: ${HomeWatcher.phoneConnected ?: "not reported yet"}) - bringing CarPlay up, then dialling")
         HomeWatcher.carPlayAsked()
         runCatching {
             app.packageManager.getLaunchIntentForPackage(CarPlayBar.ZLINK)?.let {
