@@ -54,6 +54,7 @@ class LogShipper : Service() {
     override fun onCreate() {
         super.onCreate()
         startForeground(41, note())
+        ReverseGuard.start(this) // reverse camera safety net (independent of Fiesta Home)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
