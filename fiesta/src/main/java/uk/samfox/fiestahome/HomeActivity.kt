@@ -182,6 +182,7 @@ class HomeActivity : Activity() {
         super.onResume()
         loadLogo()
         HomeWatcher.backHome()
+        HomeWatcher.userWentHome()
         HomeWatcher.claimHome(this)
         Wifi.on(this)
         Logos.fetchMissing(this, Stations.load(this).map { it.name }) { runOnUiThread { onStation(station.text.toString()) } }

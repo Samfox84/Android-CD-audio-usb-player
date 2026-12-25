@@ -49,7 +49,15 @@ class HomeWatcher : AccessibilityService() {
             "com.bt.ACTION_BT_INCOMING_CALL", "com.bt.ACTION_BT_OUTGOING_CALL", "com.bt.ACTION_BT_BEGIN_CALL_ONLINE")
         @Volatile private var zlinkSeen = false
         @Volatile private var lastPopToast = 0L
-        fun carPlayAsked() { askedAt = System.currentTimeMillis(); zlinkSeen = true }
+        fun carPlayAsked() { askedAt = System.currentTimeMillis(); zlinkSeen = true; bounces.clear() }
+        /** Only going back to the Fiesta Home screen ends "she is using CarPlay" - not pop-ups, system
+         *  dialogs or other windows flicking past (25 Dec: those reset it and CarPlay got bounced back home
+         *  over and over, so it felt jammed). */
+        fun userWentHome() {
+            val now = System.currentTimeMillis()
+            if (now - askedAt > 5_000 && now - callAt > 120_000) zlinkSeen = false
+        }
+        private val bounces = ArrayDeque<Long>()
 
         /**
          * Fiesta Home's Settings button (and the launcher's own all-apps requests, which we pass back to it)
@@ -325,6 +333,14 @@ class HomeWatcher : AccessibilityService() {
         // over the home screen while it retried the phone). zlinkSeen now means "she is using CarPlay": set when
         // she presses CarPlay, cleared as soon as she leaves it for anything else.
         if (pkg == CarPlayBar.ZLINK && !zlinkSeen && now - askedAt > 30_000 && now - callAt > 120_000 && !inReverse) {
+            while (bounces.isNotEmpty() && now - bounces.first() > 60_000) bounces.removeFirst()
+            if (bounces.size >= 2) {
+                // Never fight ZLink in a loop: after 2 send-backs in a minute, let CarPlay stay.
+                android.util.Log.w("FiestaBar", "CarPlay keeps coming back - leaving it on screen instead of fighting it")
+                zlinkSeen = true; carPlayBar.show(); lastPkg = pkg
+                return
+            }
+            bounces.addLast(now)
             android.util.Log.i("FiestaBar", "CarPlay popped up by itself - sending it back until CarPlay is pressed")
             runCatching {
                 startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
@@ -335,7 +351,6 @@ class HomeWatcher : AccessibilityService() {
             }
             return
         }
-        if (pkg != CarPlayBar.ZLINK && cls.endsWith("Activity") && now - askedAt > 5_000 && now - callAt > 120_000) zlinkSeen = false
         if (pkg == CarPlayBar.ZLINK) { zlinkSeen = true; carPlayBar.show() }
         else if (pkg != packageName || cls.endsWith("Activity")) carPlayBar.hide()
         lastPkg = pkg
