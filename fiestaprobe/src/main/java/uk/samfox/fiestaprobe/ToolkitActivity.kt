@@ -234,6 +234,20 @@ class ToolkitActivity : Activity() {
         text("Fiesta Home, Fiesta CD and this Toolkit, all to the newest version in one go (needs WiFi). " +
             "This also happens by itself every time the car starts on the home WiFi.")
         row("⟳ Update everything now" to { runJob("Update everything") { AutoUpdate.now(this) } })
+        // DiPlay: the public, open CarPlay receiver (github.com/shihabal3amri/DiPlay) - a ZLink alternative.
+        // Only ever downloads the newest .apk from that official public release page, when this is pressed.
+        row("⬇ Get DiPlay (CarPlay without ZLink)" to { runJob("Get DiPlay") {
+            val arr = org.json.JSONArray(java.net.URL("https://api.github.com/repos/shihabal3amri/DiPlay/releases?per_page=5").readText())
+            var url: String? = null; var tag = ""
+            for (i in 0 until arr.length()) {
+                val r = arr.getJSONObject(i); val a2 = r.optJSONArray("assets") ?: continue
+                for (j in 0 until a2.length()) { val n = a2.getJSONObject(j).optString("name")
+                    if (n.endsWith(".apk")) { url = a2.getJSONObject(j).optString("browser_download_url"); tag = r.optString("tag_name"); break } }
+                if (url != null) break
+            }
+            if (url == null || !url.startsWith("https://github.com/shihabal3amri/DiPlay/releases/download/")) Vlog.fail("couldn't find the DiPlay download (is the unit on WiFi?)")
+            else { Vlog.info("DiPlay $tag from the official release page"); Updater.installAndWait(this, url, "DiPlay", "com.shihab.diplay") }
+        } })
         // Only OPENS NWD's own factory menu (it asks for the code itself). Changes nothing - never automate factory saves.
         row("⚙ Open factory settings (code 16176699)" to {
             val pkg = "com.nwd.factory.setting"
