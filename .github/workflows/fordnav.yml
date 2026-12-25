@@ -1,0 +1,59 @@
+# "Ford Navigation" for the Fiesta head unit = Organic Maps (open source, offline maps, Apache 2.0).
+# Copies the current F-Droid build of Organic Maps into this repo's releases as
+# ford-navigation-v0.1.<versionCode>, so the Toolkit's auto-updater (which only installs from this repo)
+# installs and updates it on the car by itself.
+name: Ford Navigation
+
+on:
+  push:
+    branches: [main, "claude/fiesta-home"]
+    paths: [".github/workflows/fordnav.yml"]
+  schedule:
+    - cron: "17 4 * * 1"   # every Monday
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Find the current Organic Maps build on F-Droid
+        id: f
+        run: |
+          set -e
+          vc=$(curl -fsSL https://f-droid.org/api/v1/packages/app.organicmaps | jq -r '.suggestedVersionCode')
+          [ -n "$vc" ] && [ "$vc" != "null" ] || { echo "couldn't read the version from F-Droid"; exit 1; }
+          echo "vc=$vc" >> "$GITHUB_OUTPUT"
+          echo "Organic Maps versionCode on F-Droid: $vc"
+
+      - name: Skip if this version is already released
+        id: have
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "ford-navigation-v0.1.${{ steps.f.outputs.vc }}" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "exists=1" >> "$GITHUB_OUTPUT"; echo "already released"
+          fi
+
+      - name: Download the APK
+        if: steps.have.outputs.exists != '1'
+        run: |
+          set -e
+          curl -fL --retry 3 -o "FordNavigation-OrganicMaps-${{ steps.f.outputs.vc }}.apk" \
+            "https://f-droid.org/repo/app.organicmaps_${{ steps.f.outputs.vc }}.apk"
+          ls -l *.apk
+          # sanity: a real APK is a zip of several MB
+          [ $(stat -c %s *.apk) -gt 5000000 ]
+
+      - name: Publish release
+        if: steps.have.outputs.exists != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ford-navigation-v0.1.${{ steps.f.outputs.vc }}" *.apk \
+            -R "${{ github.repository }}" --target "${{ github.sha }}" --prerelease \
+            --title "Ford Navigation (Organic Maps) build ${{ steps.f.outputs.vc }}" \
+            --notes "Organic Maps (https://organicmaps.app, Apache 2.0), F-Droid build, mirrored unchanged so the Fiesta Toolkit can install it. Shown on Fiesta Home as Ford Navigation."

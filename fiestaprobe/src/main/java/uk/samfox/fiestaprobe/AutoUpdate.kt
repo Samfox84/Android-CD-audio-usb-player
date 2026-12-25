@@ -37,6 +37,10 @@ object AutoUpdate {
         App("fiesta-cd-v", "uk.samfox.fiestacd", "Fiesta CD"),
         // Invisible helper that keeps NWD's car settings (start-up app, floating button, sensor picture)
         App("fiesta-helper-v", "uk.samfox.fiestahelper", "Fiesta Helper", installIfMissing = true),
+        // "Ford Navigation" on the home screen: Organic Maps (open source, offline). The F-Droid build is
+        // copied into Sam's own releases by the "Ford Navigation" workflow, so this still only installs
+        // from Sam's repo.
+        App("ford-navigation-v", "app.organicmaps", "Ford Navigation", installIfMissing = true),
     )
 
     /** The "Update everything now" button: check and install straight away, even if music is playing. */

@@ -47,6 +47,9 @@ class HomeWatcher : AccessibilityService() {
         private val CALL_ACTIONS = listOf(
             "com.nwd.ACTION_CARPLAY_CALL_ON",        // sent by the unit's Bluetooth service for a CarPlay call
             "com.bt.ACTION_BT_INCOMING_CALL", "com.bt.ACTION_BT_OUTGOING_CALL", "com.bt.ACTION_BT_BEGIN_CALL_ONLINE")
+        /** 25 Dec: OFF. ZLink is never sent away, held back or interfered with - if it wants the screen it
+         *  gets it. (Sending it back while it was still connecting could leave CarPlay stuck.) */
+        private const val HOLD_BACK = false
         @Volatile private var zlinkSeen = false
         @Volatile private var lastPopToast = 0L
         fun carPlayAsked() { askedAt = System.currentTimeMillis(); zlinkSeen = true; bounces.clear() }
@@ -332,7 +335,7 @@ class HomeWatcher : AccessibilityService() {
         // CarPlay only when asked - EVERY time, not just the first time per drive (16 Dec: ZLink kept popping up
         // over the home screen while it retried the phone). zlinkSeen now means "she is using CarPlay": set when
         // she presses CarPlay, cleared as soon as she leaves it for anything else.
-        if (pkg == CarPlayBar.ZLINK && !zlinkSeen && now - askedAt > 30_000 && now - callAt > 120_000 && !inReverse) {
+        if (HOLD_BACK && pkg == CarPlayBar.ZLINK && !zlinkSeen && now - askedAt > 30_000 && now - callAt > 120_000 && !inReverse) {
             while (bounces.isNotEmpty() && now - bounces.first() > 60_000) bounces.removeFirst()
             if (bounces.size >= 2) {
                 // Never fight ZLink in a loop: after 2 send-backs in a minute, let CarPlay stay.

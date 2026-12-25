@@ -48,6 +48,7 @@ class HomeActivity : Activity() {
 
     private val defaults = mapOf(
         "carplay" to "com.zjinnova.zlink",
+        "nav" to "app.organicmaps", // "Ford Navigation" = Organic Maps, offline maps (installed by the Toolkit)
         "cd" to "uk.samfox.fiestacd",
         "radio" to "com.nwd.radio",
         "settings" to "com.android.launcher",
@@ -90,7 +91,11 @@ class HomeActivity : Activity() {
 
         // CarPlay | Radio over CD | Favourites
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(panel("CarPlay", "carplay"), LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(8) })
+        // Left: CarPlay over Ford Navigation (offline maps - works with no phone and no signal)
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        left.addView(panel("CarPlay", "carplay"), LinearLayout.LayoutParams(-1, 0, 1.3f).apply { bottomMargin = dp(8) })
+        left.addView(panel("Ford Navigation", "nav"), LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        row.addView(left, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(8) })
         val middle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         middle.addView(radioPanel(), LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(8) })
         middle.addView(cdPanel(), LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })

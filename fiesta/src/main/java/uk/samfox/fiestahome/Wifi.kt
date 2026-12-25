@@ -65,7 +65,13 @@ object Wifi {
     }
 
     private fun carPlayNeedsHotspot(c: Context): Boolean =
-        hotspotOn(c) || System.currentTimeMillis() - hotspotAt < 120_000
+        hotspotOn(c) || System.currentTimeMillis() - hotspotAt < 15 * 60_000
+
+    /** ZLink is running (its process exists) - it may be about to start its hotspot, so hands off. */
+    private fun zlinkRunning(c: Context): Boolean = runCatching {
+        (c.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).runningAppProcesses
+            ?.any { it.processName.startsWith("com.zjinnova.zlink") } == true
+    }.getOrDefault(false)
 
     private fun awake(c: Context) = runCatching { (c.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive }.getOrDefault(true)
 
@@ -74,8 +80,10 @@ object Wifi {
         val c = ctx.applicationContext
         if (!awake(c)) return
         watch(c)
-        if (carPlayNeedsHotspot(c) && !homeWindow(c)) { Log.i(TAG, "CarPlay hotspot is on - leaving WiFi alone so CarPlay keeps working"); return }
-        if (carPlayNeedsHotspot(c)) Log.i(TAG, "start-up home window: home WiFi first for a moment (logs + updates), then CarPlay")
+        // 25 Dec: CarPlay ALWAYS wins. While ZLink's hotspot is on (or was in the last 15 min) WiFi is never
+        // touched - switching WiFi on shuts the hotspot down and wireless CarPlay with it. No "home WiFi
+        // first" window any more either.
+        if (carPlayNeedsHotspot(c) || zlinkRunning(c)) { Log.i(TAG, "CarPlay/ZLink active - leaving WiFi alone"); return }
         // NEVER touch airplane mode. NWD turns it ON as the unit goes to sleep and OFF again when it wakes.
         // 16 Dec: this app turned it off at 09:13 while the unit was going to sleep, so the WiFi chip stayed
         // powered through 4½ hours of sleep, jammed, and on waking flooded the system with errors
