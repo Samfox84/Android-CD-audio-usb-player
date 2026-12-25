@@ -124,6 +124,16 @@ object AutoUpdate {
         }.onFailure { Log.w(TAG, "couldn't reopen $top: $it") }
     }
 
+    /** One app only, from its button (e.g. Ford Navigation): install or update it, then open it. */
+    fun getOne(ctx: Context, prefix: String) {
+        val a = apps.firstOrNull { it.prefix == prefix } ?: return
+        val (n, url) = releases()[a.prefix] ?: run { Vlog.fail("couldn't find ${a.label} online (is the unit on WiFi?)"); return }
+        val have = build(ctx, a.pkg)
+        if (have >= n) Vlog.ok("${a.label} is already installed and up to date")
+        else { Vlog.step("installing ${a.label} (build $n)"); Updater.installAndWait(ctx, url, a.label, a.pkg) }
+        ctx.packageManager.getLaunchIntentForPackage(a.pkg)?.let { runCatching { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    }
+
     private fun say(manual: Boolean, msg: String) { Log.i(TAG, msg); if (manual) Vlog.info(msg) }
 
     private fun check(ctx: Context, manual: Boolean = false) {

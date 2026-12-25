@@ -234,6 +234,7 @@ class ToolkitActivity : Activity() {
         text("Fiesta Home, Fiesta CD and this Toolkit, all to the newest version in one go (needs WiFi). " +
             "This also happens by itself every time the car starts on the home WiFi.")
         row("⟳ Update everything now" to { runJob("Update everything") { AutoUpdate.now(this) } })
+        row("🗺 Get Ford Navigation (offline maps)" to { runJob("Get Ford Navigation") { AutoUpdate.getOne(this, "ford-navigation-v") } })
         // DiPlay: the public, open CarPlay receiver (github.com/shihabal3amri/DiPlay) - a ZLink alternative.
         // Only ever downloads the newest .apk from that official public release page, when this is pressed.
         row("⬇ Get DiPlay (CarPlay without ZLink)" to { runJob("Get DiPlay") {
