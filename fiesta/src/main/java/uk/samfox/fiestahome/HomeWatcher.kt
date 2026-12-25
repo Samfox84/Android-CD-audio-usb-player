@@ -344,10 +344,7 @@ class HomeWatcher : AccessibilityService() {
             android.util.Log.i("FiestaBar", "CarPlay popped up by itself - sending it back until CarPlay is pressed")
             runCatching {
                 startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-                if (now - lastPopToast > 120_000) {
-                    lastPopToast = now
-                    android.widget.Toast.makeText(this, "CarPlay is ready - tap CarPlay to open it", android.widget.Toast.LENGTH_SHORT).show()
-                }
+                // No pop-up message any more - nothing appears over anything.
             }
             return
         }

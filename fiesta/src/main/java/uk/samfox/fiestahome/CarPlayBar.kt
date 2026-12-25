@@ -21,6 +21,9 @@ import android.widget.TextView
  * once, when it starts, so shrinking the screen afterwards would leave it cut off or stretched.
  * Drawn by the HomeWatcher accessibility service, so it sits on top of ZLink without extra permissions.
  */
+private const val FLOATING_BUTTON = false
+private var loggedOff = false
+
 class CarPlayBar(private val ctx: Context) {
     companion object {
         const val ZLINK = "com.zjinnova.zlink"
@@ -36,6 +39,10 @@ class CarPlayBar(private val ctx: Context) {
     val showing get() = bar != null
 
     fun show() {
+        // 25 Dec: NOTHING is drawn over CarPlay any more - no floating button, no overlay of any kind, so
+        // nothing can sit over ZLink or get in the way of its touches. The unit's own home key (left edge)
+        // takes you back to Fiesta Home.
+        if (!FLOATING_BUTTON) { if (!loggedOff) { loggedOff = true; Log.i(TAG, "CarPlay showing - no overlay drawn over it") }; return }
         if (bar != null) return
         runCatching {
             val size = dp(64)

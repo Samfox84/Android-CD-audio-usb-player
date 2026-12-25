@@ -81,8 +81,8 @@ object Favourites {
         main.postDelayed({
             if (pending == f) {
                 pending = null
-                Log.w(TAG, "no call signal 12 s after dialling ${f.name} - told her to use CarPlay's Phone")
-                runCatching { Toast.makeText(app, "Couldn't start the call - use Phone in CarPlay", Toast.LENGTH_LONG).show() }
+                // No pop-up: CarPlay is on screen by now and nothing is drawn over it (25 Dec).
+                Log.w(TAG, "no call signal 12 s after dialling ${f.name} - no pop-up (CarPlay is on screen)")
             }
         }, 12_800)
     }
