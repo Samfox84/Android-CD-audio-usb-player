@@ -50,6 +50,11 @@ class HomeWatcher : AccessibilityService() {
         /** 25 Dec: OFF. ZLink is never sent away, held back or interfered with - if it wants the screen it
          *  gets it. (Sending it back while it was still connecting could leave CarPlay stuck.) */
         private const val HOLD_BACK = false
+        /** CarPlay apps: ZLink, DiPlay (public) and FiestaLink. */
+        val CARPLAY_APPS = setOf("com.zjinnova.zlink", "com.shihab.diplay", "com.shihab.diplay.hudtest")
+        @Volatile var volAt = 0L
+        @Volatile private var lastCarPlayAt = 0L
+        @Volatile private var lastCarPlayPkg: String? = null
         @Volatile private var zlinkSeen = false
         @Volatile private var lastPopToast = 0L
         fun carPlayAsked() { askedAt = System.currentTimeMillis(); zlinkSeen = true; bounces.clear() }
@@ -253,6 +258,10 @@ class HomeWatcher : AccessibilityService() {
         instance = this
         runCatching { registerReceiver(phoneRx, IntentFilter("com.bt.ACTION_BT_CONNECTION_CHANGE")) }
         runCatching { registerReceiver(callRx, IntentFilter().apply { CALL_ACTIONS.forEach { addAction(it) } }) }
+        // Volume changes (knob, wheel or screen) - used to keep CarPlay on screen
+        runCatching { registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: Intent) { volAt = System.currentTimeMillis() }
+        }, IntentFilter("android.media.VOLUME_CHANGED_ACTION")) }
         runCatching { registerReceiver(reverseRx, IntentFilter("com.android.action.ACTION_BACKCAR_STATE_CHANGE")) }
         runCatching {
             contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor("mcu_backcar_state"), false, reverseObs)
@@ -322,6 +331,20 @@ class HomeWatcher : AccessibilityService() {
         // (including Fiesta Home itself or its reverse camera) takes over.
         val cls = event.className?.toString().orEmpty()
         val now = System.currentTimeMillis()
+        // CarPlay stays on screen when the volume is changed (26 Dec): if a CarPlay app (ZLink or DiPlay) was
+        // showing and the volume changed in the last 4 s, anything that replaced it (the home screen, the
+        // unit's volume screen) is put behind CarPlay again straight away.
+        if (pkg in CARPLAY_APPS) { lastCarPlayPkg = pkg; lastCarPlayAt = now }
+        else if (pkg != "com.android.systemui" && pkg != packageName + ".none" && !inReverse &&
+                 now - volAt < 4_000 && now - lastCarPlayAt < 15_000 && lastCarPlayPkg != null &&
+                 !cls.contains("Reverse") && pkg != "com.nwd.backcar") {
+            val back = lastCarPlayPkg!!
+            android.util.Log.i("FiestaBar", "volume changed while CarPlay was showing - back to CarPlay ($back) from $pkg/$cls")
+            runCatching { packageManager.getLaunchIntentForPackage(back)?.let {
+                startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)) } }
+            lastCarPlayAt = now
+            return
+        }
         // Reverse camera ALWAYS wins - nothing covers it, not even CarPlay during a call (16 Dec: ZLink jumped
         // over the camera while reversing). The call carries on in the background; CarPlay comes back after.
         if (pkg == CarPlayBar.ZLINK && inReverse && ReverseActivity.inCharge(this)) {
